@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flock — Hawk–Dove Simulator</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="src/style.css" />
+  </head>
+  <body>
+    <main>
+      <div class="scene">
+        <canvas
+          id="meadow"
+          aria-label="Island with birds and food. Drag to rotate and scroll to zoom."
+        ></canvas>
+        <div id="birdTip" class="tip" hidden></div>
+      </div>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 64 58" aria-hidden="true">
+            <path fill="currentColor" d="M1 6 32 19 23 0 48 22 58 18 64 22 56 24 42 39 15 55 27 35Z" />
+            <path fill="#f3ff7b" d="m18 18 20 10-7 4z" />
+          </svg>
+          <div>
+            <h1>Flock</h1>
+            <span>Hawk–Dove Simulator</span>
+          </div>
+        </div>
+        <nav>
+          <button id="guideButton" data-icon="book" title="Field guide" aria-label="Field guide">
+            <span>Field guide</span>
+          </button>
+          <button id="download" data-icon="download" title="Export CSV" aria-label="Export CSV">
+            <span>Export CSV</span>
+          </button>
+        </nav>
+      </header>
+      <div class="workspace">
+        <div class="camera">
+          <button id="zoomIn" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
+          <button id="zoomOut" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
+          <button id="home" data-icon="home" title="Reset camera" aria-label="Reset camera"></button>
+          <button
+            id="expand"
+            data-icon="expand"
+            aria-label="Expand island"
+            title="Expand island"
+          ></button>
+        </div>
+        <div class="transport">
+          <button id="reportButton" title="View day report">
+            <strong id="day"></strong><span id="state"></span>
+          </button>
+          <button
+            id="replay"
+            data-icon="reset"
+            title="Restart current run"
+            aria-label="Restart current run"
+          ></button>
+          <button class="primary" id="play"></button>
+          <button
+            id="step"
+            data-icon="step"
+            title="Advance one day"
+            aria-label="Advance one day"
+          ></button>
+          <div class="switch" id="speeds" aria-label="Playback speed" role="group">
+            <button data-speed="0.5">0.5×</button><button data-speed="1" aria-pressed="true">1×</button>
+            <button data-speed="2">2×</button><button data-speed="4">4×</button>
+          </div>
+        </div>
+      </div>
+      <aside id="panel">
+        <div class="switch" id="tabs">
+          <button id="overview" aria-pressed="true" data-icon="trend">Overview</button>
+          <button id="experiment" data-icon="tune" aria-pressed="false">Experiment</button>
+        </div>
+        <div id="summary">
+          <section class="card population">
+            <div class="heading">
+              <div>
+                <h2>Population</h2>
+                <strong id="total"></strong><span id="delta"></span>
+              </div>
+              <div id="foodStat">
+                <h2>Daily food</h2>
+                <strong id="foodCount"></strong>
+              </div>
+            </div>
+            <div id="rows"></div>
+          </section>
+          <section class="card chart">
+            <div class="heading">
+              <h2>History</h2>
+              <div class="switch" id="views" aria-label="Chart metric" role="group">
+                <button aria-pressed="true">Count</button><button>Share</button>
+              </div>
+            </div>
+            <div class="plot">
+              <canvas
+                id="graph"
+                tabindex="0"
+                aria-label="History by strategy. Use left and right arrows to inspect each day."
+              ></canvas>
+              <div id="chartTip" class="tip" hidden aria-live="polite"></div>
+            </div>
+          </section>
+          <button id="details">Day report <i data-icon="right"></i></button>
+        </div>
+        <form class="card settings" id="settings" hidden>
+          <div class="heading">
+            <h2>Initial conditions</h2>
+            <button type="button" class="plain" id="defaults">Defaults</button>
+          </div>
+          <div id="ranges"></div>
+          <div class="seedRow">
+            <label for="seed">Random seed</label>
+            <div>
+              <input
+                id="seed"
+                name="seed"
+                type="number"
+                min="0"
+                max="4294967295"
+                required
+                aria-label="Random seed"
+              />
+              <button
+                id="dice"
+                type="button"
+                data-icon="dice"
+                aria-label="Randomize seed"
+                title="Randomize seed"
+              ></button>
+            </div>
+          </div>
+          <button id="choose" type="button">
+            Strategies <span id="mixInfo"></span><i data-icon="right"></i>
+          </button>
+          <button type="submit" id="restart" data-icon="reset">Restart simulation</button>
+        </form>
+      </aside>
+    </main>
+    <dialog id="strategies">
+      <form method="dialog">
+        <div class="heading">
+          <h2>Starting strategies</h2>
+          <button data-icon="close" aria-label="Close" value="cancel"></button>
+        </div>
+        <p>Only selected strategies can appear at the start or through mutation.</p>
+        <div id="options"></div>
+        <label class="check"
+          ><input type="checkbox" id="randomMix" /> Randomize starting shares using the seed</label
+        >
+        <button value="save" id="saveMix" class="primary">Use selection</button>
+      </form>
+    </dialog>
+    <dialog id="report">
+      <form method="dialog" class="heading">
+        <h2 id="reportTitle"></h2>
+        <button data-icon="close" aria-label="Close"></button>
+      </form>
+      <div id="reportContent"></div>
+    </dialog>
+    <dialog id="guide">
+      <form method="dialog" class="heading">
+        <h2>Field guide</h2>
+        <button data-icon="close" aria-label="Close"></button>
+      </form>
+      <p>
+        Which strategy thrives when fighting is expensive? Run each example to day 20 with 10 birds, 4
+        food patches, resource value 3 and seed 5. Only the conflict cost changes. Each button replaces
+        the current run.
+      </p>
+      <div class="examples">
+        <button id="low" class="primary">Run with C = 1.5</button
+        ><button id="high" class="primary">Run with C = 6</button>
+      </div>
+      <p>Compare the most common strategies. Repeat with other seeds before drawing conclusions.</p>
+      <h3>A day in the meadow</h3>
+      <p>
+        The demo opens paused after 20 days. Restart for day zero. Birds rest at home between days.
+        Golden grain marks the next day's food. Drag to rotate, use + and − to zoom, and hover or tap a
+        paused bird to inspect it. Select the day on the playback bar for a report.
+      </p>
+      <p>
+        Each bird heads to its nearest grain. Arrival time depends on distance and speed. A lone bird
+        earns the full value V. Only the first two arrivals can compete. Later birds gain nothing.
+      </p>
+      <div id="rules"></div>
+      <h3>Who gets the food?</h3>
+      <p>
+        Two peaceful birds split V. One aggressor takes all of V. If both fight, the winner gains V and
+        the loser pays C. A bird's chance of winning equals its size divided by the combined size.
+      </p>
+      <h3>Energy and offspring</h3>
+      <p>
+        Energy carries over. Daily upkeep starts at 0.5 and rises with size and speed. Birds die at zero
+        or below. At 2 energy a bird can have one chick, at 3 it can have two. Each costs 1. Chicks
+        inherit a strategy with a 2% chance of switching to another enabled type.
+      </p>
+      <p>
+        The meadow holds 2,000 birds. At high density, dots replace sprites. The chart keeps the last 200
+        days. Export all completed days and settings as CSV.
+      </p>
+    </dialog>
+    <script src="src/model.js"></script>
+    <script src="src/meadow.js"></script>
+    <script src="src/app.js"></script>
+  </body>
+</html>

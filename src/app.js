@@ -1,0 +1,471 @@
+"use strict";
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const { World, defaults, types } = Flock;
+  const colors = ["#69bfff", "#ff805c", "#ffcd4c", "#c698ff", "#42e6b9"];
+  const rules = [
+    "Always peaceful. Shares or yields.",
+    "Always aggressive. Takes food or fights.",
+    "Defends the food only when first to arrive.",
+    "Starts peaceful and answers aggression in kind.",
+    "Challenges opponents of equal or smaller size.",
+  ];
+  const paths = {
+    plus: "M12 5V19M5 12H19",
+    minus: "M5 12H19",
+    home: "M4 10L12 3L20 10V20H15V14H9V20H4Z",
+    trend: "M3 18L9 11L13 15L21 6M15 6H21V12",
+    book: "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+    download: "M12 3V15M7 10L12 15L17 10M4 15V20H20V15",
+    expand: "M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15",
+    shrink: "M9 4V9H4M15 4V9H20M15 20V15H20M9 20V15H4",
+    play: "M6 4L20 12L6 20Z",
+    pause: "M6 4H9V20H6ZM15 4H18V20H15Z",
+    step: "M4 5L15 12L4 19ZM19 5V19",
+    tune: "M3 7H6M10 7H21M3 17H14M18 17H21M10 7A2 2 0 1 1 6 7A2 2 0 1 1 10 7M18 17A2 2 0 1 1 14 17A2 2 0 1 1 18 17",
+    dice: "M7 3H17Q21 3 21 7V17Q21 21 17 21H7Q3 21 3 17V7Q3 3 7 3M7 7h.5M16.5 7h.5M12 12h.5M7 17h.5M16.5 17h.5",
+    right: "M9 5L16 12L9 19",
+    close: "M6 6L18 18M6 18L18 6",
+    reset: "M4 11A8 8 0 1 1 6 18M4 5V11H10",
+  };
+  function icon(key) {
+    const fill = ["play", "pause"].includes(key) ? "currentColor" : "none";
+    return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+  }
+  document
+    .querySelectorAll("[data-icon]")
+    .forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
+  const meadow = Meadow.renderer($("meadow"));
+  const ranges = [
+    ["population", "Initial population", 1, 2000, 1],
+    ["resources", "Daily resources", 1, 300, 1],
+    ["value", "Resource value", 1, 4, 0.1, "V"],
+    ["cost", "Conflict cost", 1.5, 6, 0.1, "C"],
+  ];
+  const checks = [];
+  let world,
+    history,
+    trips,
+    selection,
+    playing = false,
+    phase = 0,
+    speed = 1,
+    last = 0;
+  let share = false,
+    hoverDay = null,
+    report;
+  for (const [key, label, min, max, step, symbol] of ranges) {
+    const attrs = `min="${min}" max="${max}" step="${step}"`;
+    const el = document.createElement("div");
+    el.className = "range";
+    el.innerHTML = `<label for="${key}">${label}${symbol ? `<small>${symbol}</small>` : ""}</label>
+      <input id="${key}" type="number" ${attrs} required>
+      <input id="${key}Range" aria-label="${label} slider" type="range" ${attrs}>`;
+    $("ranges").append(el);
+    $(key + "Range").oninput = (e) => ($(key).value = e.target.value);
+  }
+  types.forEach((type, i) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span>${type}</span><div class="bar"><i style="background:${colors[i]}"></i></div><b></b><small></small>`;
+    row.prepend(Meadow.bird(type));
+    $("rows").append(row);
+    for (const group of ["rules", "options"]) {
+      const rule = document.createElement(group === "rules" ? "div" : "label");
+      rule.className = "rule";
+      rule.innerHTML = `<div><b>${type}</b>${rules[i]}</div>`;
+      rule.prepend(Meadow.bird(type));
+      if (group === "options") {
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.onchange = () => ($("saveMix").disabled = !checks.some((c) => c.checked));
+        checks.push(check);
+        rule.prepend(check);
+      }
+      $(group).append(rule);
+    }
+  });
+
+  function showSettings(cfg) {
+    selection = { enabled: cfg.enabled, mix: cfg.mix };
+    for (const [key] of ranges) $(key).value = cfg[key];
+    $("seed").value = cfg.seed;
+    refresh();
+  }
+  function options() {
+    const cfg = { ...selection, seed: $("seed").valueAsNumber };
+    for (const [key] of ranges) cfg[key] = $(key).valueAsNumber;
+    return cfg;
+  }
+  function dirty() {
+    return Object.entries(options()).some(([k, v]) => String(world.config[k]) !== String(v));
+  }
+  function refresh() {
+    for (const [key, , min, max] of ranges) {
+      const slider = $(key + "Range");
+      slider.value = $(key).value;
+      slider.style.setProperty("--progress", ((slider.value - min) / (max - min)) * 100 + "%");
+    }
+    $("mixInfo").textContent =
+      selection.enabled.length + " of 5 · " + (selection.mix === "equal" ? "Equal" : "Random");
+    const pending = dirty() && !$("settings").hidden;
+    if (pending) pause();
+    $("experiment").classList.toggle("dirty", dirty());
+    $("restart").innerHTML = icon("reset") + (pending ? "Apply & restart" : "Restart simulation");
+    $("play").disabled = $("step").disabled = pending || !world.birds.length;
+  }
+  $("settings").oninput = refresh;
+  $("defaults").onclick = () => showSettings(defaults);
+  $("dice").onclick = () => {
+    $("seed").value = crypto.getRandomValues(new Uint32Array(1))[0];
+    refresh();
+  };
+  $("choose").onclick = () => {
+    checks.forEach((c, i) => (c.checked = selection.enabled.includes(types[i])));
+    $("saveMix").disabled = false;
+    $("randomMix").checked = selection.mix === "random";
+    $("strategies").returnValue = "";
+    $("strategies").showModal();
+  };
+  $("strategies").onclose = () => {
+    if ($("strategies").returnValue !== "save") return;
+    selection = {
+      enabled: types.filter((_, i) => checks[i].checked),
+      mix: $("randomMix").checked ? "random" : "equal",
+    };
+    refresh();
+  };
+  function tab(edit) {
+    $("summary").hidden = edit;
+    $("settings").hidden = !edit;
+    $("overview").setAttribute("aria-pressed", !edit);
+    $("experiment").setAttribute("aria-pressed", edit);
+    if (edit) pause();
+    else {
+      chart();
+    }
+    refresh();
+  }
+  $("overview").onclick = () => tab(false);
+  $("experiment").onclick = () => tab(true);
+  $("replay").onclick = () => {
+    start(world.config, 0);
+    tab(false);
+  };
+  $("details").onclick = () => $("reportButton").click();
+  $("zoomIn").onclick = () => meadow.zoomBy(1.16);
+  $("zoomOut").onclick = () => meadow.zoomBy(1 / 1.16);
+  $("home").onclick = () => meadow.home();
+  $("guideButton").onclick = () => {
+    pause();
+    $("guide").showModal();
+  };
+  for (const [id, cost] of [
+    ["low", 1.5],
+    ["high", 6],
+  ]) {
+    $(id).onclick = () => {
+      $("guide").close();
+      start({ population: 10, resources: 4, value: 3, seed: 5, cost }, 20);
+      tab(false);
+    };
+  }
+  $("reportButton").onclick = () => {
+    pause();
+    $("reportTitle").textContent = "Day " + world.day + " report";
+    $("reportContent").innerHTML =
+      report || "<p>The starting population is at home. Step forward to see the first encounters.</p>";
+    $("report").showModal();
+  };
+  $("settings").onsubmit = (e) => {
+    e.preventDefault();
+    start(options(), 0);
+    tab(false);
+    document.querySelector("main").scrollIntoView();
+  };
+
+  function recordDay() {
+    const participants = new Map(world.birds.map((b) => [b.id, b]));
+    const result = world.step();
+    if (!result) return;
+    history.push(world.census());
+    const { events, births, deaths } = result;
+    const count = (kind) => events.filter((e) => e.kind === kind).length;
+    const late = participants.size - events.reduce((n, e) => n + e.ids.length, 0);
+    const example =
+      events.find((e) => e.kind === "fight") ?? events.find((e) => e.kind !== "solo") ?? events[0];
+    const [a, b] = example.ids.map((id) => participants.get(id));
+    const describe = (bird) => bird.type + " #" + bird.id;
+    const outcome = {
+      fight:
+        "Both fought. The first bird had a " +
+        Math.round((100 * a.size) / (a.size + (b?.size ?? 0))) +
+        "% chance of winning.",
+      share: "Both acted peacefully and shared the grain.",
+      yield: "Only one bird acted aggressively and took the entire grain.",
+      solo: "A lone bird collected the entire grain.",
+    }[example.kind];
+    report = `<p>${participants.size} birds set out. There were <b>${births} births</b> and <b>${deaths} deaths</b>. The day ended with ${world.birds.length} birds.</p>
+      <h3>At the grain</h3><p>Solo visits · ${count("solo")}<br>Shared meals · ${count("share")}<br>Unopposed claims · ${count("yield")}<br>Fights · ${count("fight")}<br>Birds that arrived too late · ${late}</p>
+      <h3>One example</h3><p>${describe(a)} arrived first. ${b ? describe(b) + " arrived second." : ""} ${outcome}</p>
+      <p>Energy gained or lost before upkeep<br>${example.ids.map((id, i) => describe(participants.get(id)) + " · " + (example.gains[i] > 0 ? "+" : "") + Number(example.gains[i].toFixed(2))).join("<br>")}</p>`;
+  }
+
+  function drawScene() {
+    meadow.draw(world, trips, phase);
+  }
+  function update() {
+    trips = world.routes();
+    const { day, total, counts } = history.at(-1);
+    $("day").textContent = "Day " + day;
+    $("total").textContent = total;
+    const change = total - (history.at(-2)?.total ?? total);
+    $("delta").textContent = day ? (change > 0 ? "+" : "") + change : "";
+    $("delta").title = "Change since yesterday";
+    $("delta").style.color = change < 0 ? "#ff9877" : "";
+    $("foodCount").textContent = world.config.resources;
+    [...$("rows").children].forEach((row, i) => {
+      const count = counts[types[i]],
+        percent = total ? (100 * count) / total : 0;
+      row.querySelector("i").style.width = percent + "%";
+      row.querySelector("b").textContent = count;
+      row.querySelector("small").textContent = Math.round(percent) + "%";
+    });
+    $("birdTip").hidden = true;
+    drawScene();
+    chart();
+  }
+  function start(cfg, days) {
+    world = new World(cfg);
+    history = [world.census()];
+    report = null;
+    for (let i = 0; i < days && world.birds.length; i++) recordDay();
+    phase = 0;
+    hoverDay = null;
+    pause();
+    showSettings(world.config);
+    update();
+  }
+  function advance() {
+    phase = 0;
+    recordDay();
+    if (!world.birds.length) {
+      pause();
+      refresh();
+    }
+    update();
+  }
+  let frame;
+  function playback() {
+    $("state").textContent = !world.birds.length ? "Extinct" : playing ? "Running" : "Paused";
+    $("state").classList.toggle("live", playing);
+    $("play").innerHTML = icon(playing ? "pause" : "play");
+    $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
+    $("play").title = playing ? "Pause" : "Play";
+  }
+  function pause() {
+    playing = false;
+    cancelAnimationFrame(frame);
+    playback();
+  }
+  function tick(now) {
+    phase += (Math.min(100, now - last) * speed) / 1300;
+    last = now;
+    if (phase >= 1) advance();
+    else drawScene();
+    if (playing) frame = requestAnimationFrame(tick);
+  }
+  $("play").onclick = () => {
+    if (playing) return pause();
+    playing = true;
+    $("birdTip").hidden = true;
+    playback();
+    last = performance.now();
+    frame = requestAnimationFrame(tick);
+  };
+  $("step").onclick = () => {
+    pause();
+    advance();
+  };
+  function group(id, action) {
+    const buttons = [...$(id).children];
+    buttons.forEach(
+      (btn, i) =>
+        (btn.onclick = () => {
+          buttons.forEach((b) => b.setAttribute("aria-pressed", b === btn));
+          action(btn, i);
+        }),
+    );
+  }
+  group("speeds", (btn) => (speed = Number(btn.dataset.speed)));
+  group("views", (_, i) => {
+    share = !!i;
+    chart();
+  });
+  function expand() {
+    tab(false);
+    const big = document.body.classList.toggle("expanded");
+    drawScene();
+    $("expand").innerHTML = icon(big ? "shrink" : "expand");
+    $("expand").title = big ? "Exit expanded view" : "Expand island";
+    $("expand").setAttribute("aria-label", $("expand").title);
+  }
+  $("expand").onclick = expand;
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.body.classList.contains("expanded")) expand();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pause();
+  });
+  function position(tip, x, y) {
+    tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(x + 10, tip.parentNode.clientWidth - tip.offsetWidth)) + "px";
+    tip.style.top = Math.max(0, Math.min(y + 10, tip.parentNode.clientHeight - tip.offsetHeight)) + "px";
+  }
+  $("meadow").onpointermove = $("meadow").onpointerdown = (e) => {
+    const tip = $("birdTip"),
+      b = meadow.inspect(e.offsetX, e.offsetY);
+    if (!b || playing || (e.buttons && e.type === "pointermove")) {
+      tip.hidden = true;
+      return;
+    }
+    tip.innerHTML = `<strong>${b.type} #${b.id}</strong><br>Energy ${b.energy.toFixed(2)}<br>Size ${b.size.toFixed(2)} · Speed ${b.speed.toFixed(2)}`;
+    position(tip, e.offsetX, e.offsetY);
+  };
+  $("meadow").onpointerleave = (e) => {
+    if (e.pointerType !== "touch") $("birdTip").hidden = true;
+  };
+
+  const graph = $("graph"),
+    pad = 36,
+    right = 18;
+  function chart() {
+    const w = graph.clientWidth,
+      h = graph.clientHeight,
+      dpr = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    graph.width = w * dpr;
+    graph.height = h * dpr;
+    const c = graph.getContext("2d");
+    c.scale(dpr, dpr);
+    const rows = history.slice(-201),
+      first = rows[0].day;
+    const span = Math.max(1, rows.length - 1);
+    const peak = Math.max(1, ...rows.flatMap((row) => Object.values(row.counts)));
+    const step = share ? 25 : Math.ceil(peak / 4);
+    const X = (d) => pad + ((w - pad - right) * (d - first)) / span;
+    const Y = (n) => h - 25 - ((h - 35) * n) / (4 * step);
+    const value = (row, t) =>
+      share ? (row.total ? (100 * row.counts[t]) / row.total : 0) : row.counts[t];
+    function line(x1, y1, x2, y2, color) {
+      c.strokeStyle = color;
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+      c.stroke();
+    }
+    c.font = "11px -apple-system, system-ui, sans-serif";
+    c.fillStyle = "#abc0c0";
+    c.textAlign = "right";
+    for (let i = 0; i <= 4; i++) {
+      const n = i * step,
+        y = Y(n);
+      line(pad, y, w - right, y, "#ffffff1c");
+      c.fillText(n + (share ? "%" : ""), pad - 8, y + 4);
+    }
+    c.textAlign = "center";
+    const ticks = Math.min(rows.length - 1, w < 480 ? 4 : 5);
+    for (let i = 0; i <= ticks; i++) {
+      const d = first + Math.round((i * span) / (ticks || 1));
+      c.fillText((i === 0 ? "Day " : "") + d, X(d), h - 4);
+    }
+    c.lineWidth = 2;
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    types.forEach((t, i) => {
+      c.strokeStyle = c.fillStyle = colors[i];
+      c.beginPath();
+      for (const row of rows) c.lineTo(X(row.day), Y(value(row, t)));
+      c.stroke();
+      const last = rows.at(-1);
+      c.beginPath();
+      c.arc(X(last.day), Y(value(last, t)), 3.6, 0, Math.PI * 2);
+      c.fill();
+    });
+    const row = history[hoverDay],
+      tip = $("chartTip");
+    if (!row || hoverDay < first) {
+      tip.hidden = true;
+      return;
+    }
+    const x = X(hoverDay);
+    c.lineWidth = 1;
+    line(x, 7, x, Y(0), "#657b70");
+    tip.innerHTML =
+      "<strong>Day " +
+      hoverDay +
+      "</strong>" +
+      types
+        .map(
+          (t, i) =>
+            `<div><i style="background:${colors[i]}"></i>${t}<b>${share ? value(row, t).toFixed(1) + "%" : row.counts[t]}</b></div>`,
+        )
+        .join("");
+    position(tip, x, 0);
+  }
+  graph.onpointermove = graph.onpointerdown = (e) => {
+    const last = history.length - 1,
+      span = Math.min(last, 200);
+    const f = Math.min(1, Math.max(0, (e.offsetX - pad) / (graph.clientWidth - pad - right)));
+    hoverDay = last - span + Math.round(f * span);
+    chart();
+  };
+  graph.onkeydown = (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    const last = history.length - 1;
+    hoverDay = Math.max(
+      0,
+      last - 200,
+      Math.min(last, (hoverDay ?? last) + (e.key === "ArrowLeft" ? -1 : 1)),
+    );
+    chart();
+  };
+  graph.onblur = graph.onpointerleave = () => {
+    hoverDay = null;
+    chart();
+  };
+  $("download").onclick = () => {
+    const cfg = world.config;
+    const keys = [
+      "seed",
+      "population",
+      "resources",
+      "value",
+      "cost",
+      "mix",
+      "enabled",
+      "mutation",
+      "capacity",
+    ];
+    const csv = [
+      ["day", "total", ...types, ...keys].join(","),
+      ...history.map((row) =>
+        [
+          row.day,
+          row.total,
+          ...Object.values(row.counts),
+          ...keys.map((k) => (k === "enabled" ? cfg[k].join("|") : cfg[k])),
+        ].join(","),
+      ),
+    ].join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "flock-" + cfg.seed + "-day-" + world.day + ".csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  start(defaults, 20);
+  new ResizeObserver(drawScene).observe($("meadow"));
+  new ResizeObserver(chart).observe(graph);
+})();
