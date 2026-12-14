@@ -1,0 +1,74 @@
+# Flock
+
+A small, offline Hawk–Dove lab. Watch five strategies compete for food on an island, then follow a change in population back to a single encounter.
+
+**Open [index.html](index.html) in a modern browser.** There is no server, dependency installation or network request. The demo starts paused on day 20. The circular arrow resets the current run to day zero.
+
+![Flock on day 20 with an island, five bird strategies, history and playback controls](docs/island.png)
+
+## Try a controlled experiment
+
+Open **Field guide** and choose **Run with C = 1.5**. Inspect the population and export the CSV. Open the guide again and choose **Run with C = 6**. Each button replaces the current run.
+
+Both examples start with 10 birds, all five strategies in equal numbers, four food patches per day, value 3 and seed 5. The same setup is available from the terminal with Node.js 20 or later.
+
+```sh
+node examples/experiment.cjs
+```
+
+The example writes daily counts to standard output. Here are the two day-20 rows.
+
+| Conflict cost | Total | Dove | Hawk | Bourgeois | Retaliator | Assessor |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.5 | 25 | 6 | 5 | 4 | 0 | 10 |
+| 6 | 21 | 2 | 4 | 8 | 0 | 7 |
+
+Change the seed and repeat both runs before inferring a trend. A single fight can change which birds reproduce. Two costs can also give identical counts when either penalty exhausts a loser's energy. Once populations diverge, the runs can consume different numbers of random draws.
+
+## Explore the island
+
+- **Experiment** pauses the simulation. Set 1–2,000 starting birds, 1–300 food patches, resource value V, conflict cost C and an integer seed from 0 to 4,294,967,295. Select one or more strategies. Apply and restart to commit the settings.
+- **Play** moves the birds to food and back. Pause mid-trip or step one complete day. Speed, camera position and inspection leave the random stream untouched.
+- **Drag** to rotate. Use the zoom buttons or desktop scroll wheel. The house resets the camera and the expand icon hides the panel. Escape restores it.
+- **Inspect** a paused bird by pointing or tapping. Select the day for the latest births, deaths, fights and one worked example. Until the day completes, numbers refer to the last completed day.
+- **Overview** shows counts and rounded shares, including newborns. Choose Count or Share and inspect the graph with a pointer or arrow keys. The graph shows up to 200 day intervals. CSV includes day zero, every completed day and the active parameters. Export before resetting or closing the page.
+
+## How a day works
+
+Birds live in a unit square projected onto the island. Trees, rocks and heights are scenery. Each day food appears at independent uniform locations. Each bird chooses the closest patch to its home. Travel time equals distance divided by speed. A lone visitor gets V. Only the earliest two arrivals play. Later visitors earn zero.
+
+| Strategy | Decision |
+| --- | --- |
+| Dove | Always peaceful |
+| Hawk | Always aggressive |
+| Bourgeois | Aggressive as the first arrival, peaceful as the second |
+| Retaliator | Starts peacefully and answers aggression with aggression |
+| Assessor | Aggressive against a smaller or equally sized opponent |
+
+Two peaceful birds each earn V/2. A single aggressor earns V and the other bird gets zero. If both fight, the winner gains V and the loser loses C. The first bird wins with probability `sizeA / (sizeA + sizeB)`.
+
+Energy starts at 1 and accumulates. Daily upkeep is `0.5 × (1 + 0.15 × (size − 1) + 0.15 × (speed − 1))`. Birds at or below zero die. A survivor with at least 2 energy can have one chick, or two at 3 and above. Each chick costs the parent 1 and starts with 1. If demand exceeds capacity, parents are shuffled before allocating the remaining places. Capacity is 2,000.
+
+Founding size and speed are normal draws with mean 1 and standard deviation 0.15. Chicks inherit each trait with Gaussian noise of standard deviation 0.1. Traits are clipped to [0.5, 2]. Chicks settle near home with standard deviation 0.02 per axis, clipped to the square. A chick has a 2% chance of switching to another enabled strategy, if available. Equal and seeded random starting shares use largest-remainder rounding. The random option samples Dirichlet(1,…,1) over enabled strategies.
+
+## Development
+
+The browser and terminal use the same [model](src/model.js). [Rendering](src/meadow.js) and [controls](src/app.js) run separately from the model. The project has no runtime packages.
+
+```sh
+npm test
+npm run build
+```
+
+The build produces a portable, single-file `dist/flock.html`. The optional offline browser suite requires Playwright and installed Google Chrome. For a temporary test installation on macOS or Linux, run these commands from the repository root.
+
+```sh
+tools_dir="$(mktemp -d)"
+npm install --prefix "$tools_dir" --no-save playwright
+NODE_PATH="$tools_dir/node_modules" npm run test:ui
+NODE_PATH="$tools_dir/node_modules" npm run test:ui -- dist/flock.html
+```
+
+Use the same Flock version, settings and seed for replay. This JavaScript implementation uses its own random stream. It does not reproduce NumPy trajectories. Bird icons separate slightly on screen to reduce overlap. More than 260 birds are drawn as dots. History lives in memory until reset or page close. This release has no ML, imports or saved worlds.
+
+**Local release candidate · 0.1.0-rc.1** — Distribution is pending authorship and license review. See [Provenance](PROVENANCE.md).
