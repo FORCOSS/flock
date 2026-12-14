@@ -1,0 +1,189 @@
+"use strict";
+
+// A classic script keeps the same model usable from file:// and from Node.
+const Flock = (() => {
+  const types = Object.freeze(["Dove", "Hawk", "Bourgeois", "Retaliator", "Assessor"]);
+  const defaults = Object.freeze({
+    population: 50, resources: 20, value: 2, cost: 3, seed: 42,
+    enabled: types, mix: "equal", mutation: 0.02, capacity: 2000,
+  });
+
+  function settings(options) {
+    const cfg = { ...defaults, ...options };
+    for (const [key, limit] of Object.entries({
+      population: 2000, capacity: 2000, resources: 300, seed: 0xffffffff,
+    })) {
+      const n = cfg[key];
+      if (!Number.isInteger(n) || n < (key === "seed" ? 0 : 1) || n > limit)
+        throw new RangeError(key);
+    }
+    for (const key of ["value", "cost", "mutation"]) {
+      if (!Number.isFinite(cfg[key]) || cfg[key] < 0 || (key !== "mutation" && !cfg[key]))
+        throw new RangeError(key);
+    }
+    if (cfg.population > cfg.capacity || cfg.mutation > 1 || !["equal", "random"].includes(cfg.mix))
+      throw new RangeError("Invalid population, mutation rate or mix");
+    const enabled = types.filter(t => cfg.enabled?.includes(t));
+    if (!Array.isArray(cfg.enabled) || !enabled.length || enabled.length !== cfg.enabled.length)
+      throw new RangeError("Choose distinct known strategies");
+    return Object.freeze({ ...cfg, enabled: Object.freeze(enabled) });
+  }
+
+  // Counter-based sequence with a 32-bit integer avalanche. Each world owns its stream.
+  function randomStream(seed) {
+    let n = seed;
+    return () => {
+      n = (n + 0x9e3779b9) >>> 0;
+      let x = Math.imul(n ^ (n >>> 16), 0x85ebca6b);
+      x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+      return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+    };
+  }
+
+  function aggressive(self, other, first) {
+    switch (self.type) {
+      case "Hawk": return true;
+      case "Bourgeois": return first;
+      case "Assessor": return self.size >= other.size;
+      case "Dove":
+      case "Retaliator": return false;
+      default: throw new Error("Unknown strategy");
+    }
+  }
+
+  // a arrived first. Only two aggressive actions consume a random draw.
+  function encounter(a, b, { value, cost }, random) {
+    const first = aggressive(a, b, true);
+    const second = aggressive(b, a, false);
+    const x = first || (a.type === "Retaliator" && second);
+    const y = second || (b.type === "Retaliator" && first);
+    if (!x && !y) return { kind: "share", gains: [value / 2, value / 2] };
+    if (x !== y) return { kind: "yield", gains: x ? [value, 0] : [0, value] };
+    const win = random() < a.size / (a.size + b.size);
+    return { kind: "fight", gains: win ? [value, -cost] : [-cost, value] };
+  }
+
+  function allocate({ enabled, population, mix }, random) {
+    // Normalized independent exponentials give Dirichlet(1,...,1).
+    const weights = enabled.map(() => mix === "equal" ? 1 : -Math.log(1 - random()));
+    const sum = weights.reduce((s, x) => s + x, 0);
+    const quotas = weights.map(w => population * (sum ? w / sum : 1 / weights.length));
+    const counts = quotas.map(Math.floor);
+    const order = quotas.map((q, i) => ({ i, fraction: q - counts[i] }))
+      .sort((a, b) => b.fraction - a.fraction);
+    const left = population - counts.reduce((s, n) => s + n, 0);
+    for (const { i } of order.slice(0, left)) counts[i]++;
+    return enabled.flatMap((type, i) => Array(counts[i]).fill(type));
+  }
+
+  function route(bird, food) {
+    let best = Infinity, target;
+    for (const point of food) {
+      const d = (bird.x - point.x) ** 2 + (bird.y - point.y) ** 2;
+      if (d < best) {
+        best = d;
+        target = point;
+      }
+    }
+    return { bird, target, time: Math.sqrt(best) / bird.speed };
+  }
+
+  class World {
+    constructor(options = {}) {
+      this.config = settings(options);
+      this.random = randomStream(this.config.seed);
+      this.nextId = 0;
+      this.day = 0;
+      this.birds = allocate(this.config, this.random).map(type => this.spawn(type));
+      this.food = this.scatter();
+    }
+
+    normal(center, spread, low, high) {
+      const radius = Math.sqrt(-2 * Math.log(1 - this.random()));
+      const z = radius * Math.cos(2 * Math.PI * this.random());
+      return Math.max(low, Math.min(high, center + spread * z));
+    }
+
+    spawn(type, parent) {
+      const { enabled, mutation } = this.config;
+      if (parent && enabled.length > 1 && this.random() < mutation) {
+        const choices = enabled.filter(t => t !== type);
+        type = choices[Math.floor(this.random() * choices.length)];
+      }
+      const trait = key => this.normal(parent?.[key] ?? 1, parent ? 0.1 : 0.15, 0.5, 2);
+      const location = key => parent ? this.normal(parent[key], 0.02, 0, 1) : this.random();
+      return {
+        type, id: this.nextId++, energy: 1, size: trait("size"), speed: trait("speed"),
+        x: location("x"), y: location("y"),
+      };
+    }
+
+    scatter() {
+      return Array.from({ length: this.config.resources }, () => ({
+        x: this.random(), y: this.random(),
+      }));
+    }
+
+    census() {
+      const counts = Object.fromEntries(types.map(t => [t, 0]));
+      for (const bird of this.birds) counts[bird.type]++;
+      return { day: this.day, total: this.birds.length, counts };
+    }
+
+    // Reading routes leaves the stream untouched, even during animation or pause.
+    routes() {
+      return this.birds.map(b => route(b, this.food));
+    }
+
+    step() {
+      if (!this.birds.length) return null;
+      const groups = new Map(this.food.map(point => [point, []]));
+      for (const trip of this.routes()) groups.get(trip.target).push(trip);
+      const events = [];
+      for (const [point, trips] of groups) {
+        if (!trips.length) continue;
+        trips.sort((a, b) => a.time - b.time);
+        const pair = trips.slice(0, 2).map(t => t.bird);
+        const result = pair.length === 1
+          ? { kind: "solo", gains: [this.config.value] }
+          : encounter(...pair, this.config, this.random);
+        pair.forEach((bird, i) => { bird.energy += result.gains[i]; });
+        events.push({ point, ids: pair.map(b => b.id), ...result });
+      }
+      const before = this.birds.length;
+      for (const bird of this.birds) {
+        bird.energy -= 0.5 * (1 + 0.15 * (bird.size - 1) + 0.15 * (bird.speed - 1));
+      }
+      const parents = this.birds.filter(b => b.energy > 0);
+      const children = this.breed(parents);
+      this.birds = parents.concat(children);
+      this.day++;
+      this.food = this.birds.length ? this.scatter() : [];
+      return { events, births: children.length, deaths: before - parents.length };
+    }
+
+    breed(parents) {
+      const quota = b => b.energy >= 3 ? 2 : b.energy >= 2 ? 1 : 0;
+      let spaces = this.config.capacity - parents.length;
+      const demand = parents.reduce((n, bird) => n + quota(bird), 0);
+      if (spaces && demand > spaces) {
+        // Lottery for scarce slots avoids privileging the first strategy.
+        for (let i = parents.length - 1; i > 0; i--) {
+          const j = Math.floor(this.random() * (i + 1));
+          [parents[i], parents[j]] = [parents[j], parents[i]];
+        }
+      }
+      const children = [];
+      for (const parent of parents) {
+        const n = Math.min(spaces, quota(parent));
+        for (let i = 0; i < n; i++) children.push(this.spawn(parent.type, parent));
+        parent.energy -= n;
+        spaces -= n;
+      }
+      return children;
+    }
+  }
+
+  return { World, encounter, defaults, types, randomStream };
+})();
+if (typeof module !== "undefined") module.exports = Flock;
