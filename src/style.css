@@ -812,3 +812,35 @@ input[type="checkbox"] {
 .switch button {
   transition: transform 0.16s;
 }
+@media (min-width: 660px) and (max-width: 900px) {
+  aside {
+    width: 96%;
+    padding: 14px 17px;
+  }
+  #tabs {
+    margin-bottom: 13px;
+  }
+  #summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+  }
+  .chart {
+    margin-top: 0;
+  }
+  .population .heading {
+    margin-bottom: 7px;
+  }
+  .population strong {
+    font-size: 30px;
+  }
+  #rows {
+    padding: 3px 0;
+  }
+  .row {
+    min-height: 32px;
+  }
+  #details {
+    grid-column: span 2;
+  }
+}

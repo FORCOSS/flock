@@ -18,7 +18,7 @@ async function smoke() {
     page.on("request", (r) => {
       if (/^https?:/.test(r.url())) errors.push(r.url());
     });
-    await page.goto(pathToFileURL(resolve(__dirname, "../index.html")).href);
+    await page.goto(pathToFileURL(resolve(__dirname, "..", process.argv[2] ?? "index.html")).href);
     const click = (id) => page.locator("#" + id).click();
     const text = (id) => page.locator("#" + id).innerText();
     const close = () => page.keyboard.press("Escape");
