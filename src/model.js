@@ -13,6 +13,12 @@ const Flock = (() => {
     mix: "equal",
     mutation: 0.02,
     capacity: 2000,
+    days: 100,
+    threshold: 2,
+    sizeNoise: 0.1,
+    speedNoise: 0.1,
+    sizeCost: 0.15,
+    speedCost: 0.15,
   });
 
   function settings(options) {
@@ -32,9 +38,29 @@ const Flock = (() => {
     }
     if (cfg.population > cfg.capacity || cfg.mutation > 1 || !["equal", "random"].includes(cfg.mix))
       throw new RangeError("Invalid population, mutation rate or mix");
+    if (!Number.isInteger(cfg.days) || cfg.days < 80 || cfg.days > 200) throw new RangeError("days");
+    for (const [key, min, max] of [
+      ["threshold", 2, 3],
+      ["sizeNoise", 0.05, 0.2],
+      ["speedNoise", 0.05, 0.2],
+      ["sizeCost", 0.05, 0.3],
+      ["speedCost", 0.05, 0.3],
+    ]) {
+      if (!Number.isFinite(cfg[key]) || cfg[key] < min || cfg[key] > max) throw new RangeError(key);
+    }
     const enabled = types.filter((t) => cfg.enabled?.includes(t));
     if (!Array.isArray(cfg.enabled) || !enabled.length || enabled.length !== cfg.enabled.length)
       throw new RangeError("Choose distinct known strategies");
+    if (cfg.counts) {
+      if (
+        !Array.isArray(cfg.counts) ||
+        cfg.counts.length !== enabled.length ||
+        cfg.counts.some((n) => !Number.isInteger(n) || n < 0) ||
+        cfg.counts.reduce((a, b) => a + b) !== cfg.population
+      )
+        throw new RangeError("counts");
+      cfg.counts = Object.freeze(enabled.map((t) => cfg.counts[cfg.enabled.indexOf(t)]));
+    }
     return Object.freeze({ ...cfg, enabled: Object.freeze(enabled) });
   }
 
@@ -82,7 +108,8 @@ const Flock = (() => {
     return { kind: "fight", gains: win ? [value, -cost] : [-cost, value] };
   }
 
-  function allocate({ enabled, population, mix }, random) {
+  function allocate({ enabled, population, mix, counts: fixed }, random) {
+    if (fixed) return enabled.flatMap((type, i) => Array(fixed[i]).fill(type));
     // Normalized independent exponentials give Dirichlet(1,...,1).
     const weights = enabled.map(() => (mix === "equal" ? 1 : -Math.log(1 - random())));
     const sum = weights.reduce((s, x) => s + x, 0);
@@ -131,7 +158,8 @@ const Flock = (() => {
         const choices = enabled.filter((t) => t !== type);
         type = choices[Math.floor(this.random() * choices.length)];
       }
-      const trait = (key) => this.normal(parent?.[key] ?? 1, parent ? 0.1 : 0.15, 0.5, 2);
+      const trait = (key) =>
+        this.normal(parent?.[key] ?? 1, parent ? this.config[key + "Noise"] : 0.15, 0.5, 2);
       const location = (key) => (parent ? this.normal(parent[key], 0.02, 0, 1) : this.random());
       return {
         type,
@@ -162,6 +190,51 @@ const Flock = (() => {
       return this.birds.map((b) => route(b, this.food));
     }
 
+    // Headless runs only need the first two arrivals, in resource order.
+    batchDay() {
+      const n = this.food.length;
+      const best = new Float64Array(n).fill(Infinity),
+        next = best.slice();
+      const left = new Array(n),
+        right = new Array(n);
+      for (const bird of this.birds) {
+        let distance = Infinity,
+          id = -1;
+        for (let i = 0; i < n; i++) {
+          const dx = bird.x - this.food[i].x,
+            dy = bird.y - this.food[i].y,
+            d = dx * dx + dy * dy;
+          if (d < distance) {
+            distance = d;
+            id = i;
+          }
+        }
+        const t = Math.sqrt(distance) / bird.speed;
+        if (t < best[id]) {
+          next[id] = best[id];
+          right[id] = left[id];
+          best[id] = t;
+          left[id] = bird;
+        } else if (t < next[id]) {
+          next[id] = t;
+          right[id] = bird;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const a = left[i],
+          b = right[i];
+        if (!a) continue;
+        if (!b) {
+          a.energy += this.config.value;
+          continue;
+        }
+        const { gains } = encounter(a, b, this.config, this.random);
+        a.energy += gains[0];
+        b.energy += gains[1];
+      }
+      this.finishDay();
+    }
+
     step() {
       if (!this.birds.length) return null;
       const groups = new Map(this.food.map((point) => [point, []]));
@@ -180,20 +253,26 @@ const Flock = (() => {
         });
         events.push({ point, ids: pair.map((b) => b.id), ...result });
       }
+      return { events, ...this.finishDay() };
+    }
+
+    finishDay() {
       const before = this.birds.length;
       for (const bird of this.birds) {
-        bird.energy -= 0.5 * (1 + 0.15 * (bird.size - 1) + 0.15 * (bird.speed - 1));
+        bird.energy -=
+          0.5 * (1 + this.config.sizeCost * (bird.size - 1) + this.config.speedCost * (bird.speed - 1));
       }
       const parents = this.birds.filter((b) => b.energy > 0);
       const children = this.breed(parents);
       this.birds = parents.concat(children);
       this.day++;
       this.food = this.birds.length ? this.scatter() : [];
-      return { events, births: children.length, deaths: before - parents.length };
+      return { births: children.length, deaths: before - parents.length };
     }
 
     breed(parents) {
-      const quota = (b) => (b.energy >= 3 ? 2 : b.energy >= 2 ? 1 : 0);
+      const quota = (b) =>
+        b.energy >= this.config.threshold + 1 ? 2 : b.energy >= this.config.threshold ? 1 : 0;
       let spaces = this.config.capacity - parents.length;
       const demand = parents.reduce((n, bird) => n + quota(bird), 0);
       if (spaces && demand > spaces) {
