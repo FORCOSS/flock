@@ -6,7 +6,12 @@ A small, offline Hawk–Dove lab. Watch five strategies compete for food on an i
 
 From a checkout, open [index.html](index.html) directly. There is no server, dependency installation or network request. The demo starts paused on day 20. The circular arrow resets the current run to day zero.
 
-![Flock on day 20 with an island, five bird strategies, history and playback controls](docs/island.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/island.png">
+  <img src="docs/preview.webp" width="800" alt="Five strategies compete for food before the ML lab compares a forecast with the result on day 100.">
+</picture>
+
+[Watch the demo](https://forcoss.github.io/flock/docs/demo.mp4) · [Day 20](docs/island.png) · [Forecast and outcome](docs/forecast.png)
 
 ## Machine learning lab
 
