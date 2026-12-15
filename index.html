@@ -117,6 +117,10 @@
             <button type="button" class="plain" id="defaults">Defaults</button>
           </div>
           <div id="ranges"></div>
+          <details id="evolution">
+            <summary>Evolution settings</summary>
+            <div id="advanced"></div>
+          </details>
           <div class="seedRow">
             <label for="seed">Random seed</label>
             <div>
@@ -150,28 +154,47 @@
         <h2 id="labTitle">ML lab</h2>
         <button data-icon="close" aria-label="Close"></button>
       </form>
-      <section>
+      <div id="horizons" class="switch" role="group" aria-label="Prediction experiment">
+        <button id="longTab" aria-pressed="true">Dominance</button>
+        <button id="shortTab" aria-pressed="false">Day 20</button>
+        <button id="pairTab" aria-pressed="false">Encounter</button>
+      </div>
+      <section id="longView">
+        <h3 id="longTitle"></h3>
+        <p id="longNote"></p>
+        <div id="longRanks"></div>
+        <p id="longResult" aria-live="polite"></p>
+        <button id="finish" class="primary" data-icon="step"></button>
+        <p id="scope"></p>
+      </section>
+      <section id="shortView" hidden>
         <h3>Who will lead on day 20?</h3>
         <p id="labNote"></p>
         <div id="predictions"></div>
         <p id="observed"></p>
       </section>
-      <section>
+      <section id="pairView" hidden>
         <h3 id="pairTitle"></h3>
         <div id="match"></div>
         <button id="compare" class="primary">Step &amp; compare</button>
         <p id="comparison" aria-live="polite"></p>
       </section>
-      <section>
+      <section id="groupView" hidden>
         <h3>Trajectory group</h3>
         <p id="trajectory"></p>
       </section>
       <details>
         <summary>How the models work</summary>
+        <p id="validation"></p>
         <p>
-          An ensemble of a neural network and boosted trees estimates who will lead. It uses only the
-          starting state or the first five days. Tied and single-strategy runs were excluded from leader
-          training.
+          Dominance uses 64 observations from day zero. A neural network and boosted trees contribute
+          equally. The forecast stays fixed. The target is the highest average share over the final ten
+          days. The shortlist always includes the top choice and may include one more based on class
+          thresholds calibrated on separate worlds.
+        </p>
+        <p>
+          Day 20 estimates a single-day leader at setup and again after five days. This separate
+          experiment excludes ties and single-strategy setups from training.
         </p>
         <p>
           A decision tree predicts the outcome for two arrivals. Ridge regression estimates the first
@@ -235,8 +258,9 @@
       <h3>Energy and offspring</h3>
       <p>
         Energy carries over. Daily upkeep starts at 0.5 and rises with size and speed. Birds die at zero
-        or below. At 2 energy a bird can have one chick, at 3 it can have two. Each costs 1. Chicks
-        inherit a strategy with a 2% chance of switching to another enabled type.
+        or below. By default, 2 energy permits one chick and 3 permits two. Each costs 1. Chicks inherit
+        a strategy with a 2% default chance of switching to another enabled type. Adjust the reproduction
+        threshold, mutation and trait settings under Experiment.
       </p>
       <p>
         The meadow holds 2,000 birds. At high density, dots replace sprites. The chart keeps the last 200
@@ -249,6 +273,8 @@
     <script src="src/trained.js"></script>
     <script src="src/inference.js"></script>
     <script src="src/lab.js"></script>
+    <script src="src/dominance.js"></script>
+    <script src="src/long-model.js"></script>
     <script src="src/app.js"></script>
   </body>
 </html>

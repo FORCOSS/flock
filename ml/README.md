@@ -1,8 +1,8 @@
-# The four experiments
+# Machine learning in Flock
 
-The browser reads a compact [model export](../src/trained.js). Inference is local and deterministic. No training data, Python interpreter or server is needed to run it.
+Start with the [long-horizon dominance experiment](DOMINANCE.md) for the 80–200 day forecast, training recipe and evaluation. This page describes the separate [short-run models](../src/trained.js). Inference is local and deterministic. No training data, Python interpreter or server is needed to run it.
 
-## Reproduce the models
+## Development dependencies and short-run training
 
 Use Node.js 20+ and Python 3.12. Run from the repository root with [uv](https://docs.astral.sh/uv/).
 
@@ -17,7 +17,7 @@ npm run build
 
 [Training](train.py) calls [the generator](generate.cjs), which runs the same JavaScript engine as the viewer. Temporary data stays in the ignored local cache. Training also calls [the parity check](check.cjs) before writing the browser export and [metrics](metrics.json). It compares every held-out probability and energy estimate within 1e-8 and checks exact cluster labels. Small differences in refits are possible across numerical libraries and platforms.
 
-## Data and evaluation
+## Short-run data and evaluation
 
 The generator creates 5,000 independent 20-day worlds. The first 4,000 are for training. The last 1,000 are held out by world ID before extracting train and test arrays. Each world has its own seed. The seed and run ID are never features. At most one contested patch per day per world is sampled.
 
@@ -37,7 +37,7 @@ The first two visitors are ordered by arrival time. The decision tree receives t
 
 Ridge estimates the first bird's expected change before upkeep. At this stage the strategy decisions are available. Features encode the shared resource value, an uncontested claim, and the value and cost weighted by size-based fight odds. A realized random fight can differ sharply from its expected change. Neither predictor drives the simulation.
 
-### Leader
+### Day-20 leader
 
 The target is the most numerous strategy on day 20. Training and evaluation exclude ties, extinct worlds and single-strategy setups. Each model averages probabilities from a neural network and a boosted tree ensemble, then removes disabled strategies and normalizes. The scores are estimates conditional on a unique winner. No separate calibration is applied.
 

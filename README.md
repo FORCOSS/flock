@@ -10,9 +10,17 @@ From a checkout, open [index.html](index.html) directly. There is no server, dep
 
 ## Machine learning lab
 
-Select **ML lab** to compare the initial forecast for the day-20 leader with a second forecast after day 5. At day 20, check the actual counts and see which trajectory group most resembles your run. For a live experiment, restart at day zero first.
+Open **ML lab → Dominance** for a forecast made from the starting population. Select **Run to day 100** to compare its shortlist with the observed leader over days 91–100. Change the forecast day from 80 to 200 in **Experiment**. The forecast remains fixed while the world evolves.
 
-**Step & compare** predicts the result of a contested meal and the first bird's expected energy change. It then advances one day and shows what happened. All four models run offline in JavaScript. Training and evaluation use the optional [Python pipeline](ml/README.md).
+The top forecast was correct in **82.0% of 1,532 competitive test worlds**. With all five strategies initially present it scored 73.1%. See the [breakdown and limitations](ml/DOMINANCE.md#results-for-020).
+
+On the opening seed, Retaliator leads on day 20. Bourgeois has the highest average share over the final ten days. Run the same example in a terminal with `npm run dominance`.
+
+- **Dominance** uses [64 starting features and a neural network plus boosted trees](ml/DOMINANCE.md).
+- **Day 20** compares a separate snapshot forecast at setup and on day five. It also shows which trajectory group most resembles the first 20 days.
+- **Encounter** predicts the result and the first bird's expected energy change. **Step & compare** advances the simulation and checks the prediction.
+
+All models run offline in JavaScript. Training and evaluation use the optional [Python pipeline](ml/README.md).
 
 ## Try a controlled experiment
 
@@ -35,8 +43,8 @@ Change the seed and repeat both runs before inferring a trend. A single fight ca
 
 ## Explore the island
 
-- **Experiment** pauses the simulation. Set 1–2,000 starting birds, 1–300 food patches, resource value V, conflict cost C and an integer seed from 0 to 4,294,967,295. Select one or more strategies. Apply and restart to commit the settings.
-- **Play** moves the birds to food and back. Pause mid-trip or step one complete day. Speed, camera position and inspection leave the random stream untouched.
+- **Experiment** pauses the simulation. Set 1–2,000 starting birds, 1–300 food patches, resource value V, conflict cost C and an integer seed from 0 to 4,294,967,295. Select one or more strategies. Expand **Evolution settings** to adjust mutation, reproduction and traits. Apply and restart to commit the settings.
+- **Play** moves the birds to food and back. Pause mid-trip or step one complete day. Playback pauses at the selected forecast day. Resume to continue past it. Speed, camera position and inspection leave the random stream untouched.
 - **Drag** to rotate. Use the zoom buttons or desktop scroll wheel. The house resets the camera and the expand icon hides the panel. Escape restores it.
 - **Inspect** a paused bird by pointing or tapping. Select the day for the latest births, deaths, fights and one worked example. Until the day completes, numbers refer to the last completed day.
 - **Overview** shows counts and rounded shares, including newborns. Choose Count or Share and inspect the graph with a pointer or arrow keys. The graph shows up to 200 day intervals. CSV includes day zero, every completed day and the active parameters. Export before resetting or closing the page.
@@ -55,9 +63,9 @@ Birds live in a unit square projected onto the island. Trees, rocks and heights 
 
 Two peaceful birds each earn V/2. A single aggressor earns V and the other bird gets zero. If both fight, the winner gains V and the loser loses C. The first bird wins with probability `sizeA / (sizeA + sizeB)`.
 
-Energy starts at 1 and accumulates. Daily upkeep is `0.5 × (1 + 0.15 × (size − 1) + 0.15 × (speed − 1))`. Birds at or below zero die. A survivor with at least 2 energy can have one chick, or two at 3 and above. Each chick costs the parent 1 and starts with 1. If demand exceeds capacity, parents are shuffled before allocating the remaining places. Capacity is 2,000.
+Energy starts at 1 and accumulates. By default, daily upkeep is `0.5 × (1 + 0.15 × (size − 1) + 0.15 × (speed − 1))`. Birds at or below zero die. At the default threshold, a survivor with at least 2 energy can have one chick, or two at 3 and above. Each chick costs the parent 1 and starts with 1. If demand exceeds capacity, parents are shuffled before allocating the remaining places. Capacity is 2,000.
 
-Founding size and speed are normal draws with mean 1 and standard deviation 0.15. Chicks inherit each trait with Gaussian noise of standard deviation 0.1. Traits are clipped to [0.5, 2]. Chicks settle near home with standard deviation 0.02 per axis, clipped to the square. A chick has a 2% chance of switching to another enabled strategy, if available. Equal and seeded random starting shares use largest-remainder rounding. The random option samples Dirichlet(1,…,1) over enabled strategies.
+Founding size and speed are normal draws with mean 1 and standard deviation 0.15. Chicks inherit each trait with Gaussian noise of default standard deviation 0.1. Traits are clipped to [0.5, 2]. Chicks settle near home with standard deviation 0.02 per axis, clipped to the square. By default a chick has a 2% chance of switching to another enabled strategy, if available. Equal and seeded random starting shares use largest-remainder rounding. The random option samples Dirichlet(1,…,1) over enabled strategies.
 
 ## Development
 

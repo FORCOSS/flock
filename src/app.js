@@ -37,11 +37,20 @@
     .querySelectorAll("[data-icon]")
     .forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
   const meadow = Meadow.renderer($("meadow"));
+  const demo = { ...defaults, resources: 50, value: 1.2 };
+  let longForecast;
   const ranges = [
     ["population", "Initial population", 1, 2000, 1],
     ["resources", "Daily resources", 1, 300, 1],
     ["value", "Resource value", 1, 4, 0.1, "V"],
     ["cost", "Conflict cost", 1.5, 6, 0.1, "C"],
+    ["days", "Forecast day", 80, 200, 1],
+    ["mutation", "Strategy mutation", 0, 0.1, 0.005],
+    ["threshold", "Reproduction threshold", 2, 3, 0.01],
+    ["sizeNoise", "Size mutation SD", 0.05, 0.2, 0.001],
+    ["speedNoise", "Speed mutation SD", 0.05, 0.2, 0.001],
+    ["sizeCost", "Size upkeep factor", 0.05, 0.3, 0.001],
+    ["speedCost", "Speed upkeep factor", 0.05, 0.3, 0.001],
   ];
   const checks = [];
   let world,
@@ -62,7 +71,9 @@
     el.innerHTML = `<label for="${key}">${label}${symbol ? `<small>${symbol}</small>` : ""}</label>
       <input id="${key}" type="number" ${attrs} required>
       <input id="${key}Range" aria-label="${label} slider" type="range" ${attrs}>`;
-    $("ranges").append(el);
+    $(["population", "resources", "value", "cost", "days"].includes(key) ? "ranges" : "advanced").append(
+      el,
+    );
     $(key + "Range").oninput = (e) => ($(key).value = e.target.value);
   }
   types.forEach((type, i) => {
@@ -116,7 +127,7 @@
     $("play").disabled = $("step").disabled = pending || !world.birds.length;
   }
   $("settings").oninput = refresh;
-  $("defaults").onclick = () => showSettings(defaults);
+  $("defaults").onclick = () => showSettings(demo);
   $("dice").onclick = () => {
     $("seed").value = crypto.getRandomValues(new Uint32Array(1))[0];
     refresh();
@@ -157,7 +168,77 @@
   $("zoomIn").onclick = () => meadow.zoomBy(1.16);
   $("zoomOut").onclick = () => meadow.zoomBy(1 / 1.16);
   $("home").onclick = () => meadow.home();
+  function horizon(index) {
+    $("longView").hidden = index !== 0;
+    $("shortView").hidden = $("groupView").hidden = index !== 1;
+    $("pairView").hidden = index !== 2;
+  }
+  group("horizons", (_, i) => horizon(i));
+
+  function showDominance() {
+    const { days, resources, enabled } = world.config;
+    const { scores, choices, confident, present } = longForecast;
+    const actual = Dominance.result(history, days);
+    const lead = choices[0];
+    const pct = (v) => (100 * v).toFixed(1) + "%";
+    $("longTitle").textContent = "Dominance · Days " + (days - 9) + "–" + days;
+    $("longNote").textContent =
+      enabled.length === 1
+        ? "Only " + enabled[0] + " can appear."
+        : "Day-zero shortlist · " + choices.map((i) => types[i]).join(" or ");
+    const cohort = LongResults["present_" + present];
+    $("validation").textContent =
+      cohort && resources >= 50
+        ? `In ${cohort.n} held-out worlds starting with ${present} strategies present, the top choice was correct ${pct(cohort.accuracy)} of the time. The shortlist contained the winner in ${pct(cohort.set_coverage)} of runs. These are group results.`
+        : "The competitive benchmark requires at least two starting strategies and 50–300 food patches.";
+    const ranks = $("longRanks");
+    ranks.innerHTML =
+      '<div class="rank"><span>Strategy</span><span>Win chance</span><span>Mean share</span></div>';
+    for (const i of [0, 1, 2, 3, 4]
+      .filter((i) => enabled.includes(types[i]))
+      .sort((a, b) => scores[b] - scores[a])) {
+      const row = document.createElement("div");
+      row.className = "rank";
+      row.innerHTML = `<span>${types[i]}</span><b>${pct(scores[i])}</b><b>${actual ? pct(actual.shares[i]) : "–"}</b><div><i style="background:${colors[i]};width:${100 * scores[i]}%"></i></div>`;
+      row.firstChild.prepend(Meadow.bird(types[i]));
+      if (actual?.winner === i) row.children[2].style.color = "var(--lime)";
+      ranks.append(row);
+    }
+    $("longResult").textContent = actual
+      ? types[actual.winner] +
+        " led by average share. " +
+        (actual.winner === lead
+          ? "The top forecast matched."
+          : choices.includes(actual.winner)
+            ? "The second choice matched."
+            : "The shortlist missed.")
+      : world.birds.length
+        ? "The winner has the highest average share across the final ten days."
+        : "The population died out before the forecast day.";
+    $("finish").hidden = !!actual || !world.birds.length;
+    $("finish").innerHTML = icon("step") + "Run to day " + days;
+    $("scope").textContent =
+      resources < 50
+        ? "Below the training range of 50–300 food patches. Treat these estimates as exploratory."
+        : enabled.length === 1
+          ? "This result follows from the strategy selection."
+          : present < 2
+            ? "Only one strategy is present at the start. Mutation can introduce other enabled strategies."
+            : (confident ? "High confidence. " : "Uncertain outcome. ") +
+              "The forecast uses the initial world only and stays fixed during playback.";
+  }
+  $("finish").onclick = () => {
+    phase = 0;
+    while (world.day < world.config.days && world.birds.length) recordDay();
+    pause();
+    refresh();
+    update();
+    $("comparison").textContent = "";
+    showLab();
+  };
+
   function showLab() {
+    showDominance();
     const { start, early, actual, leaders, profile, pair, outside } = Lab.analyze(
       world.config,
       history,
@@ -165,11 +246,19 @@
     );
     const pct = (v) => Math.round(v * 100) + "%";
     const name = (bird) => bird.type + " #" + bird.id;
+    const alternateRules = [
+      "mutation",
+      "threshold",
+      "sizeCost",
+      "speedCost",
+      "sizeNoise",
+      "speedNoise",
+    ].some((key) => world.config[key] !== defaults[key]);
     $("labNote").textContent =
       world.config.enabled.length === 1
         ? "One strategy enabled. Its share among surviving birds is fixed."
         : "Model estimates for a single winner. " +
-          (outside
+          (outside || alternateRules
             ? "This setup is outside the training range."
             : "The second estimate uses the first five days.");
     $("predictions").innerHTML =
@@ -225,6 +314,7 @@
     tab(false);
     $("comparison").textContent = "";
     showLab();
+    $("longTab").click();
     $("lab").showModal();
     $("lab").scrollTop = 0;
   };
@@ -311,6 +401,7 @@
   }
   function start(cfg, days) {
     world = new World(cfg);
+    longForecast = Dominance.forecast(LongModel, Dominance.initial(world));
     history = [world.census()];
     report = null;
     for (let i = 0; i < days && world.birds.length; i++) recordDay();
@@ -323,7 +414,7 @@
   function advance() {
     phase = 0;
     const result = recordDay();
-    if (!world.birds.length) {
+    if (!world.birds.length || world.day === world.config.days) {
       pause();
       refresh();
     }
@@ -522,6 +613,12 @@
       "enabled",
       "mutation",
       "capacity",
+      "days",
+      "threshold",
+      "sizeNoise",
+      "speedNoise",
+      "sizeCost",
+      "speedCost",
     ];
     const csv = [
       ["day", "total", ...types, ...keys].join(","),
@@ -540,7 +637,7 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  start(defaults, 20);
+  start(demo, 20);
   new ResizeObserver(drawScene).observe($("meadow"));
   new ResizeObserver(chart).observe(graph);
 })();
