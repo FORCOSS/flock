@@ -11,6 +11,7 @@
     "Challenges opponents of equal or smaller size.",
   ];
   const paths = {
+    lab: "M9 3H15M10 3V10L4 19Q3 21 6 21H18Q21 21 20 19L14 10V3M8 14H16",
     plus: "M12 5V19M5 12H19",
     minus: "M5 12H19",
     home: "M4 10L12 3L20 10V20H15V14H9V20H4Z",
@@ -156,6 +157,78 @@
   $("zoomIn").onclick = () => meadow.zoomBy(1.16);
   $("zoomOut").onclick = () => meadow.zoomBy(1 / 1.16);
   $("home").onclick = () => meadow.home();
+  function showLab() {
+    const { start, early, actual, leaders, profile, pair, outside } = Lab.analyze(
+      world.config,
+      history,
+      trips,
+    );
+    const pct = (v) => Math.round(v * 100) + "%";
+    const name = (bird) => bird.type + " #" + bird.id;
+    $("labNote").textContent =
+      world.config.enabled.length === 1
+        ? "One strategy enabled. Its share among surviving birds is fixed."
+        : "Model estimates for a single winner. " +
+          (outside
+            ? "This setup is outside the training range."
+            : "The second estimate uses the first five days.");
+    $("predictions").innerHTML =
+      '<div class="forecast"><span>Strategy</span><span>Start</span><span>Day 5</span><span>Day 20*</span></div>';
+    types.forEach((type, i) => {
+      if (!world.config.enabled.includes(type)) return;
+      const row = document.createElement("div");
+      row.className = "forecast";
+      row.innerHTML = `<span>${type}</span><b>${pct(start[i])}</b><b>${early ? pct(early[i]) : "–"}</b><b>${actual ? actual.counts[type] : "–"}</b>`;
+      row.firstChild.prepend(Meadow.bird(type));
+      if (leaders.includes(type)) row.lastChild.style.color = colors[i];
+      $("predictions").append(row);
+    });
+    $("observed").textContent =
+      "* Bird counts. " +
+      (actual
+        ? leaders.length === 0
+          ? "Extinct"
+          : leaders.length > 1
+            ? "Tie between " + leaders.join(" and ")
+            : leaders[0] + " led on day 20."
+        : "Complete day 20 to check both forecasts.");
+    $("pairTitle").textContent = "Next encounter · Day " + (world.day + 1);
+    $("match").innerHTML = pair
+      ? `<p>${name(pair.a)} arrives before ${name(pair.b)}.</p>
+      <div class="odds">${["First wins", "Second wins", "Share"].map((label, i) => `<div>${label}<strong>${pct(pair.scores[i])}</strong></div>`).join("")}</div>
+      <p>Expected gain for ${name(pair.a)} &nbsp; <b>${pair.gain.toFixed(2)}</b></p>`
+      : "<p>No two birds are heading for the same food patch.</p>";
+    $("trajectory").textContent = profile
+      ? `Closest group among four learned from 20-day runs. Its typical leader share goes from ${pct(profile[0])} to ${pct(profile[12])}. Your run went from ${pct(Math.max(...Features.shares(history[0])))} to ${pct(Math.max(...Features.shares(actual)))}.`
+      : "Complete day 20 to compare growth and concentration with other runs.";
+    $("compare").disabled = !world.birds.length;
+    $("compare").textContent = pair ? "Step & compare" : "Step one day";
+    $("compare").onclick = () => {
+      const result = advance();
+      const event = pair && result.events.find((e) => e.ids[0] === pair.a.id && e.ids[1] === pair.b.id);
+      if (event) {
+        const outcome =
+          event.kind === "share"
+            ? "shared"
+            : event.gains[0] > event.gains[1]
+              ? "first won"
+              : "second won";
+        const best = pair.scores.indexOf(Math.max(...pair.scores));
+        $("comparison").textContent =
+          `Day ${world.day} · ${name(pair.a)} vs ${name(pair.b)}. Predicted ${["first win", "second win", "sharing"][best]}, observed ${outcome}. First bird’s energy change was ${event.gains[0].toFixed(2)} versus an estimate of ${pair.gain.toFixed(2)}.`;
+      } else $("comparison").textContent = "No contest on day " + world.day + ".";
+      showLab();
+    };
+  }
+  $("labButton").onclick = () => {
+    pause();
+    tab(false);
+    $("comparison").textContent = "";
+    showLab();
+    $("lab").showModal();
+    $("lab").scrollTop = 0;
+  };
+
   $("guideButton").onclick = () => {
     pause();
     $("guide").showModal();
@@ -209,6 +282,7 @@
       <h3>At the grain</h3><p>Solo visits · ${count("solo")}<br>Shared meals · ${count("share")}<br>Unopposed claims · ${count("yield")}<br>Fights · ${count("fight")}<br>Birds that arrived too late · ${late}</p>
       <h3>One example</h3><p>${describe(a)} arrived first. ${b ? describe(b) + " arrived second." : ""} ${outcome}</p>
       <p>Energy gained or lost before upkeep<br>${example.ids.map((id, i) => describe(participants.get(id)) + " · " + (example.gains[i] > 0 ? "+" : "") + Number(example.gains[i].toFixed(2))).join("<br>")}</p>`;
+    return result;
   }
 
   function drawScene() {
@@ -248,12 +322,13 @@
   }
   function advance() {
     phase = 0;
-    recordDay();
+    const result = recordDay();
     if (!world.birds.length) {
       pause();
       refresh();
     }
     update();
+    return result;
   }
   let frame;
   function playback() {

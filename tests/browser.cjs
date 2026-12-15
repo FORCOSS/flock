@@ -35,6 +35,18 @@ async function smoke() {
     assert.equal(await text("total"), "61");
     const first = await csv();
     assert.equal(first.split("\r\n").length, 22);
+    await click("labButton");
+    assert.match(await text("observed"), /Retaliator led/);
+    assert.match(await text("trajectory"), /Closest group/);
+    await click("compare");
+    assert.match(await text("comparison"), /Day 21.*observed/);
+    await close();
+    await click("replay");
+    await click("labButton");
+    assert.match(await text("observed"), /Complete day 20/);
+    assert.match(await text("predictions"), /–/);
+    await close();
+    await page.reload();
     const scene = await canvas();
     assert.ok(scene.length > 40000);
     await click("zoomIn");
@@ -118,6 +130,9 @@ async function smoke() {
     await click("restart");
     assert.equal(await text("total"), "1");
     await click("step");
+    await click("labButton");
+    assert.ok(await page.locator("#lab").evaluate((el) => el.clientWidth >= el.scrollWidth));
+    await close();
     await click("reportButton");
     assert.match(await text("reportContent"), /Solo visits · 1/);
     await close();

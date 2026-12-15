@@ -844,3 +844,94 @@ input[type="checkbox"] {
     grid-column: span 2;
   }
 }
+#labButton {
+  background: var(--ink);
+  color: var(--lime);
+  border-color: transparent;
+}
+#labButton:hover {
+  background: #21474b;
+}
+#lab {
+  width: min(510px, 96%);
+  scrollbar-width: thin;
+}
+#lab section {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+#lab p {
+  margin: 10px 0 14px;
+  line-height: 1.45;
+}
+.forecast {
+  display: grid;
+  grid-template-columns: 1.95fr 1fr 1fr 1fr;
+  align-items: center;
+  text-align: right;
+  font-size: 14px;
+  min-height: 33px;
+}
+.forecast:first-child {
+  color: var(--muted);
+  font-size: 12px;
+}
+.forecast span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.forecast canvas {
+  width: 27px;
+}
+.odds {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+  background: #ffffff0b;
+  padding: 12px 15px;
+  border-radius: 12px;
+}
+.odds strong {
+  display: block;
+  color: white;
+  font-size: 21px;
+}
+#lab summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+#lab #comparison {
+  color: var(--lime);
+}
+@media (max-width: 480px) {
+  #lab {
+    padding: 16px;
+  }
+  .forecast {
+    font-size: 12px;
+  }
+  .forecast canvas {
+    width: 20px;
+  }
+  .odds {
+    font-size: 11px;
+  }
+  nav {
+    gap: 5px;
+  }
+}
+@media (max-width: 350px) {
+  .brand span {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .brand svg {
+    width: 31px;
+  }
+  nav button {
+    width: 36px;
+    min-height: 36px;
+  }
+}

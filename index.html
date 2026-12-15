@@ -28,6 +28,9 @@
           </div>
         </div>
         <nav>
+          <button id="labButton" data-icon="lab" title="ML lab" aria-label="ML lab">
+            <span>ML lab</span>
+          </button>
           <button id="guideButton" data-icon="book" title="Field guide" aria-label="Field guide">
             <span>Field guide</span>
           </button>
@@ -142,6 +145,41 @@
         </form>
       </aside>
     </main>
+    <dialog id="lab" aria-labelledby="labTitle">
+      <form method="dialog" class="heading">
+        <h2 id="labTitle">ML lab</h2>
+        <button data-icon="close" aria-label="Close"></button>
+      </form>
+      <section>
+        <h3>Who will lead on day 20?</h3>
+        <p id="labNote"></p>
+        <div id="predictions"></div>
+        <p id="observed"></p>
+      </section>
+      <section>
+        <h3 id="pairTitle"></h3>
+        <div id="match"></div>
+        <button id="compare" class="primary">Step &amp; compare</button>
+        <p id="comparison" aria-live="polite"></p>
+      </section>
+      <section>
+        <h3>Trajectory group</h3>
+        <p id="trajectory"></p>
+      </section>
+      <details>
+        <summary>How the models work</summary>
+        <p>
+          An ensemble of a neural network and boosted trees estimates who will lead. It uses only the
+          starting state or the first five days. Tied and single-strategy runs were excluded from leader
+          training.
+        </p>
+        <p>
+          A decision tree predicts the outcome for two arrivals. Ridge regression estimates the first
+          bird’s energy change before upkeep. K-means groups completed trajectories by concentration and
+          growth. Everything runs locally.
+        </p>
+      </details>
+    </dialog>
     <dialog id="strategies">
       <form method="dialog">
         <div class="heading">
@@ -207,6 +245,10 @@
     </dialog>
     <script src="src/model.js"></script>
     <script src="src/meadow.js"></script>
+    <script src="src/features.js"></script>
+    <script src="src/trained.js"></script>
+    <script src="src/inference.js"></script>
+    <script src="src/lab.js"></script>
     <script src="src/app.js"></script>
   </body>
 </html>
