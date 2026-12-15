@@ -2,9 +2,15 @@
 
 A small, offline Hawk–Dove lab. Watch five strategies compete for food on an island, then follow a change in population back to a single encounter.
 
-**Open [index.html](index.html) in a modern browser.** There is no server, dependency installation or network request. The demo starts paused on day 20. The circular arrow resets the current run to day zero.
+**[Download the offline app](https://github.com/FORCOSS/flock/releases/latest/download/flock.html)** and open it in a browser. From a checkout, open [index.html](index.html) directly. There is no server, dependency installation or network request. The demo starts paused on day 20. The circular arrow resets the current run to day zero.
 
 ![Flock on day 20 with an island, five bird strategies, history and playback controls](docs/island.png)
+
+## Machine learning lab
+
+Select **ML lab** to compare the initial forecast for the day-20 leader with a second forecast after day 5. At day 20, check the actual counts and see which trajectory group most resembles your run. For a live experiment, restart at day zero first.
+
+**Step & compare** predicts the result of a contested meal and the first bird's expected energy change. It then advances one day and shows what happened. All four models run offline in JavaScript. Training and evaluation use the optional [Python pipeline](ml/README.md).
 
 ## Try a controlled experiment
 
@@ -69,6 +75,8 @@ NODE_PATH="$tools_dir/node_modules" npm run test:ui
 NODE_PATH="$tools_dir/node_modules" npm run test:ui -- dist/flock.html
 ```
 
-Use the same Flock version, settings and seed for replay. This JavaScript implementation uses its own random stream. It does not reproduce NumPy trajectories. Bird icons separate slightly on screen to reduce overlap. More than 260 birds are drawn as dots. History lives in memory until reset or page close. This release has no ML, imports or saved worlds.
+Use the same Flock version, settings and seed for replay. This JavaScript implementation uses its own random stream. It does not reproduce NumPy trajectories. Bird icons separate slightly on screen to reduce overlap. More than 260 birds are drawn as dots. History lives in memory until reset or page close. There are no imports or saved worlds.
 
-**Local release candidate · 0.1.0-rc.1** — Distribution is pending authorship and license review. See [Provenance](PROVENANCE.md).
+## License
+
+[MIT](LICENSE) · [Provenance](PROVENANCE.md)
