@@ -66,11 +66,16 @@ const Flock = (() => {
   }
 
   // a arrived first. Only two aggressive actions consume a random draw.
-  function encounter(a, b, { value, cost }, random) {
+  function actions(a, b) {
     const first = aggressive(a, b, true);
     const second = aggressive(b, a, false);
     const x = first || (a.type === "Retaliator" && second);
     const y = second || (b.type === "Retaliator" && first);
+    return [x, y];
+  }
+
+  function encounter(a, b, { value, cost }, random) {
+    const [x, y] = actions(a, b);
     if (!x && !y) return { kind: "share", gains: [value / 2, value / 2] };
     if (x !== y) return { kind: "yield", gains: x ? [value, 0] : [0, value] };
     const win = random() < a.size / (a.size + b.size);
@@ -209,6 +214,6 @@ const Flock = (() => {
     }
   }
 
-  return { World, encounter, defaults, types, randomStream };
+  return { World, actions, encounter, defaults, types, randomStream };
 })();
 if (typeof module !== "undefined") module.exports = Flock;
