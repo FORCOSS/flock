@@ -2,7 +2,9 @@
 
 A small, offline Hawk–Dove lab. Watch five strategies compete for food on an island, then follow a change in population back to a single encounter.
 
-**[Download the offline app](https://github.com/FORCOSS/flock/releases/latest/download/flock.html)** and open it in a browser. From a checkout, open [index.html](index.html) directly. There is no server, dependency installation or network request. The demo starts paused on day 20. The circular arrow resets the current run to day zero.
+**[Run Flock in your browser](https://forcoss.github.io/flock/)** · **[Download the offline app](https://github.com/FORCOSS/flock/releases/latest/download/flock.html)**
+
+From a checkout, open [index.html](index.html) directly. There is no server, dependency installation or network request. The demo starts paused on day 20. The circular arrow resets the current run to day zero.
 
 ![Flock on day 20 with an island, five bird strategies, history and playback controls](docs/island.png)
 
