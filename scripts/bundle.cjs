@@ -9,7 +9,7 @@ const html = read("index.html")
     /<link rel="stylesheet" href="([^"]+)"\s*\/?>/g,
     (_, file) => `<style>\n${read(file)}</style>`,
   )
-  .replace(/<script src="([^"]+)"><\/script>/g, (_, file) => `<script>\n${read(file)}</script>`);
+  .replace(/<script(?:\s+defer)?\s+src="([^"]+)"><\/script>/g, (_, file) => `<script>\n${read(file)}</script>`);
 if (html.includes('src="src/') || html.includes('href="src/')) throw new Error("Unbundled resource");
 mkdirSync(path("dist"), { recursive: true });
 writeFileSync(path("dist/flock.html"), html.replace("</head>", `<!--\n${read("LICENSE")}-->\n</head>`));

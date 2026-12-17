@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { World, encounter, defaults, types } = require("../src/model.js");
+const { World, encounter, defaults, types, configToQuery, configFromQuery } = require("../src/model.js");
 const agent = (type, size = 1) => ({ type, size });
 
 test("all 25 ordered matchups at equal size, with the owner first", () => {
@@ -118,4 +118,58 @@ test("invalid inputs rejected", () => {
     { capacity: 2 },
   ])
     assert.throws(() => new World(cfg), RangeError);
+});
+
+test("URL config serialization round-trips and validates safely", () => {
+  const base = { ...defaults, resources: 50, value: 1.2 };
+  const custom = {
+    ...defaults,
+    population: 40,
+    resources: 20,
+    value: 2,
+    cost: 6,
+    seed: 5,
+    days: 150,
+    mix: "random",
+    enabled: ["Dove", "Hawk", "Assessor"],
+    sizeNoise: 0.18,
+    sizeCost: 0.08,
+    mutation: 0.08,
+  };
+  const query = configToQuery(custom);
+  assert.match(query, /pop=40/);
+  assert.match(query, /sizeNoise=0\.18/);
+  assert.doesNotMatch(query, /threshold=/);
+  const parsed = configFromQuery("?" + query, base, { clampToUi: true });
+  assert.equal(parsed.population, 40);
+  assert.equal(parsed.resources, 20);
+  assert.equal(parsed.cost, 6);
+  assert.equal(parsed.days, 150);
+  assert.equal(parsed.mix, "random");
+  assert.deepEqual(parsed.enabled, ["Dove", "Hawk", "Assessor"]);
+  assert.equal(parsed.sizeNoise, 0.18);
+  assert.equal(parsed.sizeCost, 0.08);
+  assert.equal(parsed.mutation, 0.08);
+
+  // Invalid parameters fall back safely to base without throwing.
+  const recovered = configFromQuery(
+    "?pop=bad&res=999&v=0.2&c=99&seed=-5&days=30&mix=chaos&enabled=Dove,Ghost&mutation=0.9",
+    base,
+    { clampToUi: true },
+  );
+  assert.equal(recovered.population, base.population);
+  assert.equal(recovered.resources, base.resources);
+  assert.equal(recovered.value, base.value);
+  assert.equal(recovered.cost, base.cost);
+  assert.equal(recovered.seed, base.seed);
+  assert.equal(recovered.days, base.days);
+  assert.equal(recovered.mix, base.mix);
+  assert.deepEqual(recovered.enabled, base.enabled);
+  assert.equal(recovered.mutation, base.mutation);
+
+  // Partial valid + invalid preserves valid parameters and deduplicates/sorts strategies.
+  const partial = configFromQuery("?pop=120&v=bad&enabled=Assessor,Dove,Assessor", base);
+  assert.equal(partial.population, 120);
+  assert.equal(partial.value, base.value);
+  assert.deepEqual(partial.enabled, ["Dove", "Assessor"]);
 });

@@ -443,8 +443,124 @@ const Meadow = (() => {
         );
       }
     }
-    function draw(world, trips, phase = 0) {
-      latest = [world, trips, phase];
+    function patchEncounters(trips, phase) {
+      if (phase < 0.34 || phase > 0.72 || !trips.length) return [];
+      const groups = new Map();
+      for (const trip of trips) {
+        let list = groups.get(trip.target);
+        if (!list) groups.set(trip.target, (list = []));
+        list.push(trip);
+      }
+      const list = [];
+      for (const [point, arrivals] of groups) {
+        if (arrivals.length < 2) continue;
+        const ordered = [...arrivals].sort((x, y) => x.time - y.time);
+        const a = ordered[0].bird,
+          b = ordered[1].bird;
+        const [actA, actB] = Flock.actions(a, b);
+        const kind = !actA && !actB ? "share" : actA !== actB ? "yield" : "fight";
+        list.push({ point, a, b, actA, kind });
+      }
+      return list;
+    }
+    function drawMarker(item, spot, k, phase, focusStrategy, layer) {
+      const { point, a, b, actA, kind } = item;
+      if (layer === "ground" && kind !== "share") return;
+      if (layer === "over" && kind === "share") return;
+      const [px, py] = spot(point);
+      const env = Math.sin(((phase - 0.34) / 0.38) * Math.PI);
+      const dim = focusStrategy && a.type !== focusStrategy && b.type !== focusStrategy ? 0.22 : 1;
+      const alpha = (0.28 + 0.72 * Math.max(0, env)) * dim;
+      const mr = Math.max(8, k * 1.45);
+      c.save();
+      c.globalAlpha = alpha;
+      if (kind === "share") {
+        const rx = mr * (1.28 + 0.14 * env),
+          ry = rx * 0.56;
+        c.beginPath();
+        c.ellipse(px, py + k * 0.08, rx, ry, 0, 0, tau);
+        c.fillStyle = "#92ffce29";
+        c.fill();
+        c.lineWidth = Math.max(1.4, mr * 0.15);
+        c.strokeStyle = "#6bf2c2";
+        c.stroke();
+        c.beginPath();
+        c.ellipse(px, py + k * 0.08, rx * 0.76, ry * 0.76, 0, 0, tau);
+        c.lineWidth = Math.max(1.1, mr * 0.11);
+        c.strokeStyle = "#ffe578";
+        c.stroke();
+      } else if (kind === "fight") {
+        const my = py - k * 0.42;
+        const glow = c.createRadialGradient(px, my, 0, px, my, mr * 1.15);
+        glow.addColorStop(0, "#ff8b4755");
+        glow.addColorStop(1, "#ff5c3300");
+        c.fillStyle = glow;
+        c.beginPath();
+        c.arc(px, my, mr * 1.15, 0, tau);
+        c.fill();
+        c.translate(px, my);
+        c.rotate(Math.PI / 4 + Math.sin(phase * 36) * 0.08);
+        const arm = mr * (0.72 + 0.18 * env);
+        c.lineCap = "round";
+        for (const [color, lw] of [
+          ["#ff5c36", Math.max(2.2, mr * 0.25)],
+          ["#ffd36a", Math.max(1.1, mr * 0.11)],
+        ]) {
+          c.strokeStyle = color;
+          c.lineWidth = lw;
+          c.beginPath();
+          c.moveTo(-arm, 0);
+          c.lineTo(arm, 0);
+          c.moveTo(0, -arm);
+          c.lineTo(0, arm);
+          c.stroke();
+        }
+        c.fillStyle = "#fff4b8";
+        for (const [sx, sy] of [
+          [arm * 1.28, 0],
+          [-arm * 1.28, 0],
+          [0, arm * 1.28],
+          [0, -arm * 1.28],
+        ]) {
+          c.beginPath();
+          c.arc(sx, sy, Math.max(1.1, mr * 0.1), 0, tau);
+          c.fill();
+        }
+      } else {
+        const claimer = actA ? a : b,
+          yielder = actA ? b : a;
+        const [cx0, cy0] = spot(claimer),
+          [yx0, yy0] = spot(yielder);
+        const dx = yx0 - cx0 || px - cx0,
+          dy = yy0 - cy0 || py - cy0;
+        const theta = dx || dy ? Math.atan2(dy, dx) : 0;
+        const my = py - k * 0.35;
+        const s = mr * (0.85 + 0.18 * env);
+        c.translate(px, my);
+        c.rotate(theta);
+        p(
+          [
+            [-s * 0.65, -s * 0.56],
+            [s * 0.98, 0],
+            [-s * 0.65, s * 0.56],
+            [-s * 0.24, 0],
+          ],
+          "#ffcb47",
+        );
+        p(
+          [
+            [-s * 0.34, -s * 0.28],
+            [s * 0.72, 0],
+            [-s * 0.34, s * 0.28],
+            [-s * 0.12, 0],
+          ],
+          "#fff7c2",
+        );
+      }
+      c.restore();
+    }
+    function draw(world, trips, phase = 0, focusStrategy = null) {
+      latest = [world, trips, phase, focusStrategy];
       const box = canvas.parentElement.getBoundingClientRect();
       const stage = document.querySelector(".workspace").getBoundingClientRect();
       const d = Math.min(2, window.devicePixelRatio || 1);
@@ -468,6 +584,8 @@ const Meadow = (() => {
       const spot = (pt) => project(pt.x - 0.5, pt.y - 0.5);
       const k = Math.max(4, Math.min(14, scale * 0.015));
       for (const pt of world.food) grain(...spot(pt), k);
+      const encounters = patchEncounters(trips, phase);
+      for (const item of encounters) drawMarker(item, spot, k, phase, focusStrategy, "ground");
       const maxTime = trips.reduce((m, t) => Math.max(m, t.time), 0.001);
       const clock = Math.min(phase, 1 - phase) * 2.5;
       const dense = world.birds.length > 260;
@@ -504,21 +622,33 @@ const Meadow = (() => {
               b.y -= py;
             }
         }
-      hits.sort((a, b) => a.y - b.y);
+      hits.sort(
+        (a, b) =>
+          (focusStrategy ? Number(a.b.type === focusStrategy) - Number(b.b.type === focusStrategy) : 0) ||
+          a.y - b.y,
+      );
       for (const { x, y, b, r } of hits) {
+        const dimmed = focusStrategy && b.type !== focusStrategy;
+        if (dimmed) {
+          c.save();
+          c.globalAlpha = 0.22;
+        }
         if (dense) {
           e(x, y, r, r, plumage[b.type][2]);
           e(x, y - 1, r * 0.79, r * 0.79, plumage[b.type][1]);
         } else e(x + r * 0.26, y, r * 0.92, r * 0.37, "#425a2966", 0.09);
+        if (dimmed) c.restore();
       }
       if (!dense)
         for (const { x, y, b, r, left, hop } of hits) {
           c.save();
+          if (focusStrategy && b.type !== focusStrategy) c.globalAlpha = 0.22;
           c.translate(x, y - hop);
           if (left) c.scale(-1, 1);
           c.drawImage(icons[b.type], -r, -r * 1.68, r * 2, r * 1.875);
           c.restore();
         }
+      for (const item of encounters) drawMarker(item, spot, k, phase, focusStrategy, "over");
     }
     function inspect(x, y) {
       return hits.findLast((p) => Math.abs(p.x - x) < p.r && Math.abs(p.y - p.r * 0.72 - y) < p.r)?.b;

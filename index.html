@@ -4,7 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Flock — Hawk–Dove Simulator</title>
-    <link rel="icon" href="data:," />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68 68'%3E%3Crect width='68' height='68' rx='18' fill='%2368cedd'/%3E%3Cg transform='translate(2 5)'%3E%3Cpath fill='%23112f35' d='M1 6 32 19 23 0 48 22 58 18 64 22 56 24 42 39 15 55 27 35Z'/%3E%3Cpath fill='%23f3ff7b' d='m18 18 20 10-7 4z'/%3E%3C/g%3E%3C/svg%3E"
+    />
     <link rel="stylesheet" href="src/style.css" />
   </head>
   <body>
@@ -97,9 +101,10 @@
             <div class="heading">
               <h2>History</h2>
               <div class="switch" id="views" aria-label="Chart metric" role="group">
-                <button aria-pressed="true">Count</button><button>Share</button>
+                <button aria-pressed="true">Count</button><button>Share</button><button>Traits</button>
               </div>
             </div>
+            <div id="traitLegend" class="traitLegend" hidden></div>
             <div class="plot">
               <canvas
                 id="graph"
@@ -115,6 +120,17 @@
           <div class="heading">
             <h2>Initial conditions</h2>
             <button type="button" class="plain" id="defaults">Defaults</button>
+          </div>
+          <div class="presetRow">
+            <label for="preset">Preset</label>
+            <select id="preset" aria-label="Configuration preset">
+              <option value="custom">Custom / current</option>
+              <option value="demo">Opening demo</option>
+              <option value="expensive">Expensive fights (C = 6)</option>
+              <option value="frenzy">Hawk frenzy (C = 1.5)</option>
+              <option value="assessor">Assessor arms race</option>
+              <option value="mutation">Mutation drift</option>
+            </select>
           </div>
           <div id="ranges"></div>
           <details id="evolution">
@@ -145,6 +161,10 @@
           <button id="choose" type="button">
             Strategies <span id="mixInfo"></span><i data-icon="right"></i>
           </button>
+          <div class="shareRow">
+            <button id="shareLink" type="button" data-icon="link">Copy link</button>
+            <span id="shareStatus" role="status" aria-live="polite"></span>
+          </div>
           <button type="submit" id="restart" data-icon="reset">Restart simulation</button>
         </form>
       </aside>
@@ -165,6 +185,8 @@
         <div id="longRanks"></div>
         <p id="longResult" aria-live="polite"></p>
         <button id="finish" class="primary" data-icon="step"></button>
+        <button id="monteCarlo" type="button">Run 25 seeds</button>
+        <div id="mcResult" hidden aria-live="polite"></div>
         <p id="scope"></p>
       </section>
       <section id="shortView" hidden>
@@ -274,7 +296,7 @@
     <script src="src/inference.js"></script>
     <script src="src/lab.js"></script>
     <script src="src/dominance.js"></script>
-    <script src="src/long-model.js"></script>
+    <script defer src="src/long-model.js"></script>
     <script src="src/app.js"></script>
   </body>
 </html>

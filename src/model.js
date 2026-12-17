@@ -293,6 +293,88 @@ const Flock = (() => {
     }
   }
 
-  return { World, actions, encounter, defaults, types, randomStream };
+  const evolutionKeys = ["mutation", "threshold", "sizeNoise", "speedNoise", "sizeCost", "speedCost"];
+  const uiRanges = { value: [1, 4], cost: [1.5, 6], mutation: [0, 0.1] };
+  const queryFields = [
+    [["pop", "population"], "population", 1, 2000, true, false],
+    [["res", "resources"], "resources", 1, 300, true, false],
+    [["seed"], "seed", 0, 0xffffffff, true, false],
+    [["days"], "days", 80, 200, true, false],
+    [["v", "value"], "value", 0, Infinity, false, true],
+    [["c", "cost"], "cost", 0, Infinity, false, true],
+    [["mut", "mutation"], "mutation", 0, 1, false, false],
+    [["thr", "threshold"], "threshold", 2, 3, false, false],
+    [["sn", "sizeNoise"], "sizeNoise", 0.05, 0.2, false, false],
+    [["spn", "speedNoise"], "speedNoise", 0.05, 0.2, false, false],
+    [["sc", "sizeCost"], "sizeCost", 0.05, 0.3, false, false],
+    [["spc", "speedCost"], "speedCost", 0.05, 0.3, false, false],
+  ];
+
+  function configToQuery(cfg) {
+    const c = settings(cfg);
+    const params = new URLSearchParams();
+    params.set("pop", String(c.population));
+    params.set("res", String(c.resources));
+    params.set("v", String(c.value));
+    params.set("c", String(c.cost));
+    params.set("seed", String(c.seed));
+    params.set("days", String(c.days));
+    params.set("mix", c.mix);
+    params.set("enabled", c.enabled.join(","));
+    for (const key of evolutionKeys) {
+      if (c[key] !== defaults[key]) params.set(key, String(c[key]));
+    }
+    return params.toString();
+  }
+
+  function configFromQuery(search, base = defaults, { clampToUi = false } = {}) {
+    const fallback = settings(base);
+    if (typeof search !== "string") return fallback;
+    const raw = search.startsWith("?") ? search.slice(1) : search;
+    if (!raw) return fallback;
+    const params = new URLSearchParams(raw);
+    const next = { ...fallback };
+    for (const [names, key, min, max, integer, strictMin] of queryFields) {
+      const name = names.find((k) => params.has(k));
+      if (!name) continue;
+      const text = params.get(name).trim();
+      if (!text) continue;
+      const n = Number(text);
+      if (!Number.isFinite(n) || (integer && !Number.isInteger(n))) continue;
+      const [lo, hi] = clampToUi && uiRanges[key] ? uiRanges[key] : [min, max];
+      const aboveMin = strictMin && !(clampToUi && uiRanges[key]) ? n > lo : n >= lo;
+      if (aboveMin && n <= hi) next[key] = n;
+    }
+    if (params.has("mix")) {
+      const mix = params.get("mix").trim();
+      if (mix === "equal" || mix === "random") next.mix = mix;
+    }
+    if (params.has("enabled")) {
+      const list = params
+        .get("enabled")
+        .split(/[,|]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (list.length && list.every((t) => types.includes(t))) {
+        next.enabled = types.filter((t) => list.includes(t));
+      }
+    }
+    try {
+      return settings(next);
+    } catch {
+      return fallback;
+    }
+  }
+
+  return {
+    World,
+    actions,
+    encounter,
+    defaults,
+    types,
+    randomStream,
+    configToQuery,
+    configFromQuery,
+  };
 })();
 if (typeof module !== "undefined") module.exports = Flock;

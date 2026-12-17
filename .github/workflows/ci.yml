@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Node tests
+        run: npm test
+      - name: Build single-file bundle
+        run: npm run build
+      - name: Run examples
+        run: |
+          node examples/experiment.cjs > /dev/null
+          node examples/dominance.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Python ML checks
+        env:
+          PYTHONPATH: ml
+        run: |
+          pip install -r ml/requirements.txt
+          python3 -m unittest ml/test_long.py

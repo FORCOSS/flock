@@ -28,6 +28,7 @@
     right: "M9 5L16 12L9 19",
     close: "M6 6L18 18M6 18L18 6",
     reset: "M4 11A8 8 0 1 1 6 18M4 5V11H10",
+    link: "M10 14L14 10M7.5 11.5L5 14A3.5 3.5 0 0 0 10 19L12.5 16.5M16.5 12.5L19 10A3.5 3.5 0 0 0 14 5L11.5 7.5",
   };
   function icon(key) {
     const fill = ["play", "pause"].includes(key) ? "currentColor" : "none";
@@ -38,7 +39,22 @@
     .forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
   const meadow = Meadow.renderer($("meadow"));
   const demo = { ...defaults, resources: 50, value: 1.2 };
-  let longForecast;
+  const presets = {
+    demo,
+    expensive: { ...defaults, population: 40, resources: 20, value: 2, cost: 6, seed: 5, days: 100 },
+    frenzy: { ...defaults, population: 40, resources: 20, value: 3, cost: 1.5, seed: 5, days: 100 },
+    assessor: {
+      ...defaults,
+      enabled: ["Dove", "Hawk", "Assessor"],
+      sizeNoise: 0.18,
+      sizeCost: 0.08,
+      days: 150,
+    },
+    mutation: { ...defaults, mutation: 0.08, mix: "random", days: 160 },
+  };
+  const traitColors = { size: "#ffd166", speed: "#62e7ff" };
+  let initialFeatures = null,
+    longForecast = null;
   const ranges = [
     ["population", "Initial population", 1, 2000, 1],
     ["resources", "Daily resources", 1, 300, 1],
@@ -55,15 +71,21 @@
   const checks = [];
   let world,
     history,
+    traitHistory,
+    lastEvents = [],
     trips,
     selection,
     playing = false,
     phase = 0,
     speed = 1,
     last = 0;
-  let share = false,
+  let viewMode = "count",
+    focusStrategy = null,
     hoverDay = null,
-    report;
+    report,
+    mcTimer = null,
+    mcRunId = 0,
+    shareNoticeTimer;
   for (const [key, label, min, max, step, symbol] of ranges) {
     const attrs = `min="${min}" max="${max}" step="${step}"`;
     const el = document.createElement("div");
@@ -76,11 +98,36 @@
     );
     $(key + "Range").oninput = (e) => ($(key).value = e.target.value);
   }
+  function syncFocus() {
+    const rows = $("rows");
+    rows.classList.toggle("filtered", Boolean(focusStrategy));
+    [...rows.children].forEach((row) => {
+      row.setAttribute("aria-pressed", String(row.dataset.strategy === focusStrategy));
+    });
+  }
   types.forEach((type, i) => {
     const row = document.createElement("div");
     row.className = "row";
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.setAttribute("aria-pressed", "false");
+    row.dataset.strategy = type;
     row.innerHTML = `<span>${type}</span><div class="bar"><i style="background:${colors[i]}"></i></div><b></b><small></small>`;
     row.prepend(Meadow.bird(type));
+    const toggleFocus = () => {
+      focusStrategy = focusStrategy === type ? null : type;
+      syncFocus();
+      drawScene();
+      chart();
+    };
+    row.onclick = toggleFocus;
+    row.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleFocus();
+      }
+    };
     $("rows").append(row);
     for (const group of ["rules", "options"]) {
       const rule = document.createElement(group === "rules" ? "div" : "label");
@@ -98,6 +145,32 @@
     }
   });
 
+  const configKeys = [
+    "population",
+    "resources",
+    "value",
+    "cost",
+    "seed",
+    "days",
+    "mix",
+    "mutation",
+    "threshold",
+    "sizeNoise",
+    "speedNoise",
+    "sizeCost",
+    "speedCost",
+  ];
+  function sameConfig(a, b) {
+    const canon = (list) => types.filter((t) => list.includes(t)).join(",");
+    return (
+      canon(a.enabled) === canon(b.enabled) &&
+      configKeys.every((k) => Number(a[k]) === Number(b[k]) || String(a[k]) === String(b[k]))
+    );
+  }
+  function syncPreset(cfg) {
+    const match = Object.entries(presets).find(([, p]) => sameConfig(cfg, p));
+    $("preset").value = match ? match[0] : "custom";
+  }
   function showSettings(cfg) {
     selection = { enabled: cfg.enabled, mix: cfg.mix };
     for (const [key] of ranges) $(key).value = cfg[key];
@@ -120,14 +193,58 @@
     }
     $("mixInfo").textContent =
       selection.enabled.length + " of 5 · " + (selection.mix === "equal" ? "Equal" : "Random");
+    syncPreset(options());
     const pending = dirty() && !$("settings").hidden;
     if (pending) pause();
     $("experiment").classList.toggle("dirty", dirty());
     $("restart").innerHTML = icon("reset") + (pending ? "Apply & restart" : "Restart simulation");
     $("play").disabled = $("step").disabled = pending || !world.birds.length;
   }
-  $("settings").oninput = refresh;
-  $("defaults").onclick = () => showSettings(demo);
+  function applyPreset() {
+    const cfg = presets[$("preset").value];
+    if (!cfg) return;
+    $("shareStatus").textContent = "";
+    showSettings(cfg);
+  }
+  $("settings").oninput = (e) => {
+    if (e.target === $("preset")) return applyPreset();
+    $("shareStatus").textContent = "";
+    refresh();
+  };
+  $("preset").onchange = applyPreset;
+  $("defaults").onclick = () => {
+    $("shareStatus").textContent = "";
+    showSettings(demo);
+  };
+  async function copyText(text) {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {}
+    ta.remove();
+    return ok;
+  }
+  $("shareLink").onclick = async () => {
+    const url = location.href.split("?")[0] + "?" + Flock.configToQuery(options());
+    await copyText(url);
+    $("shareStatus").textContent = "Link copied";
+    clearTimeout(shareNoticeTimer);
+    shareNoticeTimer = setTimeout(() => {
+      if ($("shareStatus").textContent === "Link copied") $("shareStatus").textContent = "";
+    }, 2500);
+  };
   $("dice").onclick = () => {
     $("seed").value = crypto.getRandomValues(new Uint32Array(1))[0];
     refresh();
@@ -175,9 +292,68 @@
   }
   group("horizons", (_, i) => horizon(i));
 
+  function ensureLongForecast() {
+    if (!longForecast && typeof LongModel !== "undefined" && initialFeatures) {
+      longForecast = Dominance.forecast(LongModel, initialFeatures);
+    }
+    return longForecast;
+  }
+  function cancelMonteCarlo(clearResult = false) {
+    const active = mcTimer !== null;
+    mcRunId++;
+    if (active) {
+      clearTimeout(mcTimer);
+      mcTimer = null;
+    }
+    $("monteCarlo").disabled = typeof LongModel === "undefined";
+    $("monteCarlo").textContent = "Run 25 seeds";
+    if (clearResult || active) {
+      $("mcResult").hidden = true;
+      $("mcResult").innerHTML = "";
+    }
+  }
+  function renderMcResult(wins, completed, totalRuns, extinct, days, scores, enabled) {
+    const pct = (v) => (100 * v).toFixed(1) + "%";
+    const el = $("mcResult");
+    el.hidden = false;
+    if (completed < totalRuns) {
+      el.innerHTML = `<p class="mcProgress">Running ${totalRuns}-seed Monte Carlo… ${completed} / ${totalRuns}</p>`;
+      return;
+    }
+    el.innerHTML =
+      '<div class="mcHead"><span>Strategy</span><span>ML forecast</span><span>25-seed win %</span></div>';
+    for (const i of [0, 1, 2, 3, 4]
+      .filter((i) => enabled.includes(types[i]))
+      .sort((a, b) => wins[b] - wins[a] || scores[b] - scores[a])) {
+      const winRate = wins[i] / totalRuns,
+        mlRate = scores[i];
+      const row = document.createElement("div");
+      row.className = "mcRow";
+      row.innerHTML = `<span>${types[i]}</span><b>${pct(mlRate)}</b><b>${pct(winRate)} <small>(${wins[i]}/${totalRuns})</small></b><div class="mcBars"><i class="ml" style="width:${100 * mlRate}%"></i><i class="obs" style="background:${colors[i]};width:${100 * winRate}%"></i></div>`;
+      row.firstChild.prepend(Meadow.bird(types[i]));
+      el.append(row);
+    }
+    if (extinct > 0) {
+      const note = document.createElement("p");
+      note.className = "mcExtinct";
+      note.textContent = `Extinct before day ${days}: ${extinct} of ${totalRuns} runs.`;
+      el.append(note);
+    }
+  }
   function showDominance() {
+    const forecast = ensureLongForecast();
+    if (!forecast) {
+      $("longTitle").textContent = "Dominance";
+      $("longNote").textContent = "Loading dominance model…";
+      $("longRanks").innerHTML = "";
+      $("longResult").textContent = "";
+      $("finish").hidden = true;
+      $("monteCarlo").disabled = true;
+      return;
+    }
+    $("monteCarlo").disabled = mcTimer !== null;
     const { days, resources, enabled } = world.config;
-    const { scores, choices, confident, present } = longForecast;
+    const { scores, choices, confident, present } = forecast;
     const actual = Dominance.result(history, days);
     const lead = choices[0];
     const pct = (v) => (100 * v).toFixed(1) + "%";
@@ -236,6 +412,53 @@
     $("comparison").textContent = "";
     showLab();
   };
+  $("monteCarlo").onclick = () => {
+    const forecast = ensureLongForecast();
+    if (!forecast) return;
+    cancelMonteCarlo(true);
+    const runId = ++mcRunId;
+    const cfg = world.config;
+    const totalRuns = 25,
+      chunkSize = 5;
+    const wins = [0, 0, 0, 0, 0];
+    let extinct = 0,
+      done = 0;
+    $("monteCarlo").disabled = true;
+    $("monteCarlo").textContent = `Running 0/${totalRuns}…`;
+    renderMcResult(wins, 0, totalRuns, extinct, cfg.days, forecast.scores, cfg.enabled);
+    function stepChunk() {
+      if (runId !== mcRunId) return;
+      const end = Math.min(totalRuns, done + chunkSize);
+      for (let k = done; k < end; k++) {
+        const w = new World({ ...cfg, seed: (cfg.seed + k) >>> 0 });
+        const hist = [w.census()];
+        while (w.day < cfg.days && w.birds.length) {
+          w.batchDay();
+          hist.push(w.census());
+        }
+        const res = Dominance.result(hist, cfg.days);
+        if (res) wins[res.winner]++;
+        else extinct++;
+      }
+      done = end;
+      if (done < totalRuns) {
+        $("monteCarlo").textContent = `Running ${done}/${totalRuns}…`;
+        renderMcResult(wins, done, totalRuns, extinct, cfg.days, forecast.scores, cfg.enabled);
+        mcTimer = setTimeout(stepChunk, 0);
+      } else {
+        mcTimer = null;
+        $("monteCarlo").disabled = false;
+        $("monteCarlo").textContent = "Run 25 seeds";
+        renderMcResult(wins, done, totalRuns, extinct, cfg.days, forecast.scores, cfg.enabled);
+      }
+    }
+    mcTimer = setTimeout(stepChunk, 0);
+  };
+  $("lab").addEventListener("close", () => cancelMonteCarlo(false));
+  window.addEventListener("DOMContentLoaded", () => {
+    ensureLongForecast();
+    if ($("lab").open) showDominance();
+  });
 
   function showLab() {
     showDominance();
@@ -347,12 +570,72 @@
     document.querySelector("main").scrollIntoView();
   };
 
+  function traitSnapshot(w) {
+    const n = w.birds.length;
+    let sizeSum = 0,
+      speedSum = 0;
+    const sums = Object.fromEntries(types.map((t) => [t, { size: 0, speed: 0, count: 0 }]));
+    for (const b of w.birds) {
+      sizeSum += b.size;
+      speedSum += b.speed;
+      const s = sums[b.type];
+      s.size += b.size;
+      s.speed += b.speed;
+      s.count++;
+    }
+    const byType = Object.fromEntries(
+      types.map((t) => {
+        const { size, speed, count } = sums[t];
+        return [t, count ? { meanSize: size / count, meanSpeed: speed / count, count } : null];
+      }),
+    );
+    return {
+      day: w.day,
+      meanSize: n ? sizeSum / n : null,
+      meanSpeed: n ? speedSum / n : null,
+      byType,
+    };
+  }
+  function notableEventsHtml(events) {
+    const notable = events
+      .filter((e) => e.kind === "fight" || e.kind === "yield")
+      .sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === "fight" ? -1 : 1;
+        const spread = (e) => Math.abs(e.gains[0] - e.gains[1]);
+        return spread(b) - spread(a);
+      })
+      .slice(0, 5);
+    if (!notable.length) return "";
+    const label = (b) => b.type + " #" + b.id;
+    const fmt = (g) => (g > 0 ? "+" : "") + Number(g.toFixed(2));
+    const items = notable
+      .map((e) => {
+        const [a, b] = e.birds;
+        if (e.kind === "fight") {
+          const winner = e.gains[0] >= e.gains[1] ? a : b;
+          return `<li><b>Fight</b> · ${label(a)} vs ${label(b)} — ${label(winner)} won (${fmt(e.gains[0])} / ${fmt(e.gains[1])})</li>`;
+        }
+        const claimer = e.gains[0] >= e.gains[1] ? a : b;
+        const other = claimer === a ? b : a;
+        return `<li><b>Yield</b> · ${label(claimer)} claimed over ${label(other)} (${fmt(e.gains[0])} / ${fmt(e.gains[1])})</li>`;
+      })
+      .join("");
+    return `<h3>Notable encounters</h3><ul class="events">${items}</ul>`;
+  }
   function recordDay() {
     const participants = new Map(world.birds.map((b) => [b.id, b]));
     const result = world.step();
     if (!result) return;
     history.push(world.census());
+    traitHistory.push(traitSnapshot(world));
     const { events, births, deaths } = result;
+    lastEvents = events.map((e) => ({
+      ...e,
+      birds: e.ids.map((id) => {
+        const b = participants.get(id);
+        return { id, type: b.type, size: b.size };
+      }),
+    }));
     const count = (kind) => events.filter((e) => e.kind === kind).length;
     const late = participants.size - events.reduce((n, e) => n + e.ids.length, 0);
     const example =
@@ -371,12 +654,13 @@
     report = `<p>${participants.size} birds set out. There were <b>${births} births</b> and <b>${deaths} deaths</b>. The day ended with ${world.birds.length} birds.</p>
       <h3>At the grain</h3><p>Solo visits · ${count("solo")}<br>Shared meals · ${count("share")}<br>Unopposed claims · ${count("yield")}<br>Fights · ${count("fight")}<br>Birds that arrived too late · ${late}</p>
       <h3>One example</h3><p>${describe(a)} arrived first. ${b ? describe(b) + " arrived second." : ""} ${outcome}</p>
-      <p>Energy gained or lost before upkeep<br>${example.ids.map((id, i) => describe(participants.get(id)) + " · " + (example.gains[i] > 0 ? "+" : "") + Number(example.gains[i].toFixed(2))).join("<br>")}</p>`;
+      <p>Energy gained or lost before upkeep<br>${example.ids.map((id, i) => describe(participants.get(id)) + " · " + (example.gains[i] > 0 ? "+" : "") + Number(example.gains[i].toFixed(2))).join("<br>")}</p>
+      ${notableEventsHtml(lastEvents)}`;
     return result;
   }
 
   function drawScene() {
-    meadow.draw(world, trips, phase);
+    meadow.draw(world, trips, phase, focusStrategy);
   }
   function update() {
     trips = world.routes();
@@ -400,9 +684,15 @@
     chart();
   }
   function start(cfg, days) {
+    cancelMonteCarlo(true);
+    focusStrategy = null;
+    syncFocus();
     world = new World(cfg);
-    longForecast = Dominance.forecast(LongModel, Dominance.initial(world));
+    initialFeatures = Dominance.initial(world);
+    longForecast = typeof LongModel !== "undefined" ? Dominance.forecast(LongModel, initialFeatures) : null;
     history = [world.census()];
+    traitHistory = [traitSnapshot(world)];
+    lastEvents = [];
     report = null;
     for (let i = 0; i < days && world.birds.length; i++) recordDay();
     phase = 0;
@@ -465,7 +755,7 @@
   }
   group("speeds", (btn) => (speed = Number(btn.dataset.speed)));
   group("views", (_, i) => {
-    share = !!i;
+    viewMode = ["count", "share", "traits"][i];
     chart();
   });
   function expand() {
@@ -478,7 +768,22 @@
   }
   $("expand").onclick = expand;
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && document.body.classList.contains("expanded")) expand();
+    if (e.key === "Escape" && document.body.classList.contains("expanded")) return expand();
+    if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
+    const active = document.activeElement;
+    if (active?.matches("input, select, textarea, #graph")) return;
+    if (e.key === " ") {
+      if (active?.matches("summary, a, [role='button']")) return;
+      if (active?.tagName === "BUTTON") active.blur();
+      e.preventDefault();
+      if (!$("play").disabled) $("play").click();
+    } else if (e.key === "ArrowRight" || e.key === ".") {
+      e.preventDefault();
+      if (!$("step").disabled) $("step").click();
+    } else if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      $("replay").click();
+    }
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) pause();
@@ -506,6 +811,19 @@
     pad = 36,
     right = 18;
   function chart() {
+    const legend = $("traitLegend");
+    if (viewMode === "traits") {
+      legend.hidden = false;
+      let html = `<span><i style="background:${traitColors.size}"></i>Size</span><span><i style="background:${traitColors.speed}"></i>Speed</span>`;
+      if (focusStrategy) {
+        const fc = colors[types.indexOf(focusStrategy)];
+        html += `<span><i style="background:${fc}"></i>${focusStrategy} size</span><span><i class="dash" style="border-color:${fc}"></i>${focusStrategy} speed</span>`;
+      }
+      legend.innerHTML = html;
+    } else {
+      legend.hidden = true;
+      legend.innerHTML = "";
+    }
     const w = graph.clientWidth,
       h = graph.clientHeight,
       dpr = window.devicePixelRatio || 1;
@@ -515,14 +833,17 @@
     const c = graph.getContext("2d");
     c.scale(dpr, dpr);
     const rows = history.slice(-201),
+      traitRows = traitHistory.slice(-201),
       first = rows[0].day;
     const span = Math.max(1, rows.length - 1);
+    const isTraits = viewMode === "traits",
+      isShare = viewMode === "share";
     const peak = Math.max(1, ...rows.flatMap((row) => Object.values(row.counts)));
-    const step = share ? 25 : Math.ceil(peak / 4);
+    const step = isShare ? 25 : Math.ceil(peak / 4);
     const X = (d) => pad + ((w - pad - right) * (d - first)) / span;
-    const Y = (n) => h - 25 - ((h - 35) * n) / (4 * step);
+    const Y = (n) => (isTraits ? h - 25 - ((h - 35) * (n - 0.5)) / 1.5 : h - 25 - ((h - 35) * n) / (4 * step));
     const value = (row, t) =>
-      share ? (row.total ? (100 * row.counts[t]) / row.total : 0) : row.counts[t];
+      isShare ? (row.total ? (100 * row.counts[t]) / row.total : 0) : row.counts[t];
     function line(x1, y1, x2, y2, color) {
       c.strokeStyle = color;
       c.beginPath();
@@ -530,14 +851,52 @@
       c.lineTo(x2, y2);
       c.stroke();
     }
+    function drawSeries(pts, { color, width = 2, alpha = 1, dash = [] }) {
+      c.save();
+      c.globalAlpha = alpha;
+      c.strokeStyle = c.fillStyle = color;
+      c.lineWidth = width;
+      c.setLineDash(dash);
+      c.beginPath();
+      let drawing = false,
+        lastPt = null;
+      for (const [px, py] of pts) {
+        if (py == null) {
+          drawing = false;
+          continue;
+        }
+        if (drawing) c.lineTo(px, py);
+        else {
+          c.moveTo(px, py);
+          drawing = true;
+        }
+        lastPt = [px, py];
+      }
+      c.stroke();
+      c.setLineDash([]);
+      if (lastPt) {
+        c.beginPath();
+        c.arc(lastPt[0], lastPt[1], width > 2.4 ? 4 : 3.4, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    }
     c.font = "11px -apple-system, system-ui, sans-serif";
     c.fillStyle = "#abc0c0";
     c.textAlign = "right";
-    for (let i = 0; i <= 4; i++) {
-      const n = i * step,
-        y = Y(n);
-      line(pad, y, w - right, y, "#ffffff1c");
-      c.fillText(n + (share ? "%" : ""), pad - 8, y + 4);
+    if (isTraits) {
+      for (const v of [0.5, 1.0, 1.5, 2.0]) {
+        const y = Y(v);
+        line(pad, y, w - right, y, "#ffffff1c");
+        c.fillText(v.toFixed(1), pad - 8, y + 4);
+      }
+    } else {
+      for (let i = 0; i <= 4; i++) {
+        const n = i * step,
+          y = Y(n);
+        line(pad, y, w - right, y, "#ffffff1c");
+        c.fillText(n + (isShare ? "%" : ""), pad - 8, y + 4);
+      }
     }
     c.textAlign = "center";
     const ticks = Math.min(rows.length - 1, w < 480 ? 4 : 5);
@@ -545,38 +904,94 @@
       const d = first + Math.round((i * span) / (ticks || 1));
       c.fillText((i === 0 ? "Day " : "") + d, X(d), h - 4);
     }
-    c.lineWidth = 2;
     c.lineJoin = "round";
     c.lineCap = "round";
-    types.forEach((t, i) => {
-      c.strokeStyle = c.fillStyle = colors[i];
-      c.beginPath();
-      for (const row of rows) c.lineTo(X(row.day), Y(value(row, t)));
-      c.stroke();
-      const last = rows.at(-1);
-      c.beginPath();
-      c.arc(X(last.day), Y(value(last, t)), 3.6, 0, Math.PI * 2);
-      c.fill();
-    });
+    if (isTraits) {
+      const baseAlpha = focusStrategy ? 0.45 : 1;
+      const baseWidth = focusStrategy ? 1.6 : 2.2;
+      drawSeries(
+        traitRows.map((r) => [X(r.day), r.meanSize == null ? null : Y(r.meanSize)]),
+        { color: traitColors.size, width: baseWidth, alpha: baseAlpha },
+      );
+      drawSeries(
+        traitRows.map((r) => [X(r.day), r.meanSpeed == null ? null : Y(r.meanSpeed)]),
+        { color: traitColors.speed, width: baseWidth, alpha: baseAlpha },
+      );
+      if (focusStrategy) {
+        const fc = colors[types.indexOf(focusStrategy)];
+        drawSeries(
+          traitRows.map((r) => [
+            X(r.day),
+            r.byType[focusStrategy] == null ? null : Y(r.byType[focusStrategy].meanSize),
+          ]),
+          { color: fc, width: 2.8 },
+        );
+        drawSeries(
+          traitRows.map((r) => [
+            X(r.day),
+            r.byType[focusStrategy] == null ? null : Y(r.byType[focusStrategy].meanSpeed),
+          ]),
+          { color: fc, width: 2.8, dash: [5, 3] },
+        );
+      }
+    } else {
+      const order = types
+        .map((t, i) => ({ t, i }))
+        .sort((a, b) => Number(a.t === focusStrategy) - Number(b.t === focusStrategy));
+      for (const { t, i } of order) {
+        const focused = focusStrategy === t,
+          dim = focusStrategy && !focused;
+        c.save();
+        c.globalAlpha = dim ? 0.22 : 1;
+        c.lineWidth = focused ? 3.2 : 2;
+        c.strokeStyle = c.fillStyle = colors[i];
+        c.beginPath();
+        for (const row of rows) c.lineTo(X(row.day), Y(value(row, t)));
+        c.stroke();
+        const last = rows.at(-1);
+        c.beginPath();
+        c.arc(X(last.day), Y(value(last, t)), focused ? 4.2 : 3.6, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+    }
     const row = history[hoverDay],
+      traitRow = traitHistory[hoverDay],
       tip = $("chartTip");
     if (!row || hoverDay < first) {
       tip.hidden = true;
+      tip.innerHTML = "";
       return;
     }
     const x = X(hoverDay);
     c.lineWidth = 1;
-    line(x, 7, x, Y(0), "#657b70");
-    tip.innerHTML =
-      "<strong>Day " +
-      hoverDay +
-      "</strong>" +
-      types
-        .map(
-          (t, i) =>
-            `<div><i style="background:${colors[i]}"></i>${t}<b>${share ? value(row, t).toFixed(1) + "%" : row.counts[t]}</b></div>`,
-        )
-        .join("");
+    line(x, 7, x, Y(isTraits ? 0.5 : 0), "#657b70");
+    if (isTraits) {
+      const fmt = (v) => (v == null ? "–" : v.toFixed(2));
+      let tipHtml =
+        `<strong>Day ${hoverDay}</strong>` +
+        `<div><i style="background:${traitColors.size}"></i>Size<b>${fmt(traitRow?.meanSize)}</b></div>` +
+        `<div><i style="background:${traitColors.speed}"></i>Speed<b>${fmt(traitRow?.meanSpeed)}</b></div>`;
+      if (focusStrategy) {
+        const fc = colors[types.indexOf(focusStrategy)];
+        const ft = traitRow?.byType[focusStrategy];
+        tipHtml +=
+          `<div><i style="background:${fc}"></i>${focusStrategy} size<b>${fmt(ft?.meanSize)}</b></div>` +
+          `<div><i style="background:${fc};opacity:0.65"></i>${focusStrategy} speed<b>${fmt(ft?.meanSpeed)}</b></div>`;
+      }
+      tip.innerHTML = tipHtml;
+    } else {
+      tip.innerHTML =
+        "<strong>Day " +
+        hoverDay +
+        "</strong>" +
+        types
+          .map(
+            (t, i) =>
+              `<div><i style="background:${colors[i]}"></i>${t}<b>${isShare ? value(row, t).toFixed(1) + "%" : row.counts[t]}</b></div>`,
+          )
+          .join("");
+    }
     position(tip, x, 0);
   }
   graph.onpointermove = graph.onpointerdown = (e) => {
@@ -637,7 +1052,11 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  start(demo, 20);
+  const hasQuery = Boolean(location.search && location.search !== "?");
+  const initialConfig = hasQuery
+    ? Flock.configFromQuery(location.search, demo, { clampToUi: true })
+    : demo;
+  start(initialConfig, hasQuery ? 0 : 20);
   new ResizeObserver(drawScene).observe($("meadow"));
   new ResizeObserver(chart).observe(graph);
 })();

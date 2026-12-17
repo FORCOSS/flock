@@ -21,7 +21,7 @@ The top forecast was correct in **82.0% of 1,532 competitive test worlds**. With
 
 On the opening seed, Retaliator leads on day 20. Bourgeois has the highest average share over the final ten days. Run the same example in a terminal with `npm run dominance`.
 
-- **Dominance** uses [64 starting features and a neural network plus boosted trees](ml/DOMINANCE.md).
+- **Dominance** uses [64 starting features and a neural network plus boosted trees](ml/DOMINANCE.md). Select **Run 25 seeds** to run a 25-seed Monte Carlo check across consecutive seeds and compare observed win percentages against the day-zero forecast.
 - **Day 20** compares a separate snapshot forecast at setup and on day five. It also shows which trajectory group most resembles the first 20 days.
 - **Encounter** predicts the result and the first bird's expected energy change. **Step & compare** advances the simulation and checks the prediction.
 
@@ -48,11 +48,11 @@ Change the seed and repeat both runs before inferring a trend. A single fight ca
 
 ## Explore the island
 
-- **Experiment** pauses the simulation. Set 1–2,000 starting birds, 1–300 food patches, resource value V, conflict cost C and an integer seed from 0 to 4,294,967,295. Select one or more strategies. Expand **Evolution settings** to adjust mutation, reproduction and traits. Apply and restart to commit the settings.
-- **Play** moves the birds to food and back. Pause mid-trip or step one complete day. Playback pauses at the selected forecast day. Resume to continue past it. Speed, camera position and inspection leave the random stream untouched.
+- **Experiment** pauses the simulation. Choose a curated **Preset** or customize 1–2,000 starting birds, 1–300 food patches, resource value V, conflict cost C and an integer seed from 0 to 4,294,967,295. Select one or more strategies and expand **Evolution settings** to adjust mutation, reproduction and traits. Use **Copy link** to share the configuration via URL parameters, and apply and restart to commit the settings.
+- **Play** moves the birds to food and back, showing encounter markers at contested patches (ember clash spark for fights, mint/gold halo ring for sharing, directional wedge flash for yields). Pause mid-trip or step one complete day. Playback pauses at the selected forecast day. Resume to continue past it. Use `Space` to play/pause, `ArrowRight` or `.` to step one day, and `R` to restart the current run. Speed, camera position, strategy focus and inspection leave the random stream untouched.
 - **Drag** to rotate. Use the zoom buttons or desktop scroll wheel. The house resets the camera and the expand icon hides the panel. Escape restores it.
-- **Inspect** a paused bird by pointing or tapping. Select the day for the latest births, deaths, fights and one worked example. Until the day completes, numbers refer to the last completed day.
-- **Overview** shows counts and rounded shares, including newborns. Choose Count or Share and inspect the graph with a pointer or arrow keys. The graph shows up to 200 day intervals. CSV includes day zero, every completed day and the active parameters. Export before resetting or closing the page.
+- **Inspect** a paused bird by pointing or tapping. Select the day for the latest births, deaths, fights, up to five notable encounters and one worked example. Until the day completes, numbers refer to the last completed day.
+- **Overview** shows counts and rounded shares, including newborns. Click any strategy row to focus and highlight it on the island and chart. Choose **Count**, **Share**, or **Traits** (plotting population mean Size and Speed across `[0.5, 2.0]`, plus the focused strategy's trait lines) and inspect the graph with a pointer or arrow keys. The graph shows up to 200 day intervals. CSV includes day zero, every completed day and the active parameters. Export before resetting or closing the page.
 
 ## How a day works
 
@@ -90,7 +90,7 @@ NODE_PATH="$tools_dir/node_modules" npm run test:ui
 NODE_PATH="$tools_dir/node_modules" npm run test:ui -- dist/flock.html
 ```
 
-Use the same Flock version, settings and seed for replay. This JavaScript implementation uses its own random stream. It does not reproduce NumPy trajectories. Bird icons separate slightly on screen to reduce overlap. More than 260 birds are drawn as dots. History lives in memory until reset or page close. There are no imports or saved worlds.
+Use the same Flock version, settings and seed for replay. This JavaScript implementation uses its own random stream. It does not reproduce NumPy trajectories. Bird icons separate slightly on screen to reduce overlap. More than 260 birds are drawn as dots. Shareable links encode initial configuration parameters; simulation history lives in memory until reset or page close.
 
 ## License
 
