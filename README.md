@@ -11,7 +11,7 @@ From a checkout, open [index.html](index.html) directly. There is no server, dep
   <img src="docs/preview.webp" width="800" alt="Five strategies compete for food before the ML lab compares a forecast with the result on day 100.">
 </picture>
 
-[Watch the demo](https://forcoss.github.io/flock/docs/demo.mp4) · [Day 20](docs/island.png) · [Forecast and outcome](docs/forecast.png)
+[Watch the demo](https://forcoss.github.io/flock/docs/demo.mp4) · [Day 20](docs/island.png) · [Traits](docs/traits.png) · [Forecast and outcome](docs/forecast.png)
 
 ## Machine learning lab
 
