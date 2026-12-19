@@ -33,4 +33,4 @@ jobs:
           PYTHONPATH: ml
         run: |
           pip install -r ml/requirements.txt
-          python3 -m unittest ml/test_long.py
+          python3 -m unittest ml/test_long.py ml/test_scratch.py
