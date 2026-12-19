@@ -25,7 +25,28 @@ On the opening seed, Retaliator leads on day 20. Bourgeois has the highest avera
 - **Day 20** compares a separate snapshot forecast at setup and on day five. It also shows which trajectory group most resembles the first 20 days.
 - **Encounter** predicts the result and the first bird's expected energy change. **Step & compare** advances the simulation and checks the prediction.
 
-All models run offline in JavaScript. Training and evaluation use the optional [Python pipeline](ml/README.md).
+All models run offline in JavaScript. Training, from-scratch NumPy implementations, verification and reproducible notebooks live in the optional [ML lab](ml/README.md) and [notebooks](notebooks/README.md).
+
+## Research lab, from-scratch models & notebooks
+
+Beyond the interactive browser app, the repository includes a full offline ML research and verification suite built directly on top of Flock's JavaScript simulation engine:
+
+- **From-scratch NumPy algorithms** ([`ml/scratch/`](ml/scratch/) & [`ml/ensemble.py`](ml/ensemble.py)): OLS, Ridge, coordinate-descent Lasso, OvR Logistic Regression, chunked k-NN, SVD PCA, k-means++, ReLU MLP, histogram gradient boosting, grouped CV and metrics — all parity-tested against `scikit-learn` in [`ml/test_scratch.py`](ml/test_scratch.py) and [`ml/test_long.py`](ml/test_long.py).
+- **Four reproducible notebooks** ([`notebooks/`](notebooks/README.md)):
+  1. [EDA & Classical ESS Theory](notebooks/01_eda_and_theory.ipynb) — encounter balance, trait evolution, 5×5 matchup heatmaps, and ecological Flock vs. classical `V/C` ESS.
+  2. [Encounter Classification](notebooks/02_encounter_classification.ipynb) — leakage-free 3-class prediction, world-grouped CV, ROC-AUC, confusion matrix, and learning curve.
+  3. [Payoff Regression](notebooks/03_payoff_regression.ipynb) — NumPy OLS/Ridge/Lasso parity, validation & learning curves, and deterministic vs. fight noise-floor decomposition.
+  4. [Dominance Ensemble & Trajectory Clustering](notebooks/04_dominance_and_trajectories.ipynb) — live Python↔JS parity (`< 1e-10`), reliability diagram, shortlist coverage, feature-group ablation, plus PCA / K-Means++ / DBSCAN trajectory clustering.
+- **One-command lab CLI** ([`ml/lab.py`](ml/lab.py)): train models from scratch, run parity checks, benchmark against `scikit-learn`, and rebuild all notebooks.
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install -r ml/requirements-lab.txt
+.venv/bin/python ml/lab.py test         # Run Python parity/trainer tests + JS tests
+.venv/bin/python ml/lab.py verify       # Verify model SHA-256 + live Python <-> JS parity
+.venv/bin/python ml/lab.py benchmark    # Compare from-scratch NumPy vs. scikit-learn
+.venv/bin/python ml/lab.py notebooks    # Rebuild & execute all 4 Jupyter notebooks
+```
 
 ## Try a controlled experiment
 
